@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Snap Invitation — Prototype</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #ffffff;
+    --ink: #1a1d27;
+    --ink-2: #5b6070;
+    --ink-3: #9aa0b0;
+    --line: #e8eaf0;
+    --accent: #4f46e5;
+    --accent-soft: #eef2ff;
+    --green: #16a34a;
+    --amber: #d97706;
+    --red: #dc2626;
+    --bubble-them: #e9ebf1;
+    --bubble-me: #4f46e5;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--ink);
+  }
+  .phone {
+    width: 393px; height: 800px; max-height: 96vh;
+    background: var(--surface);
+    border-radius: 44px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 10px #23262f;
+    overflow: hidden; position: relative;
+    display: flex; flex-direction: column;
+  }
+  @media (max-width: 440px) {
+    body { align-items: stretch; }
+    .phone { width: 100%; height: 100%; max-height: none; border-radius: 0; box-shadow: none; }
+  }
+
+  .screen { position: absolute; inset: 0; display: none; flex-direction: column; background: var(--surface); }
+  .screen.active { display: flex; }
+
+  /* ---------- header ---------- */
+  .hdr {
+    padding: 18px 16px 12px;
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(255,255,255,.92); backdrop-filter: blur(8px);
+    z-index: 2;
+  }
+  .hdr .back {
+    border: 0; background: none; color: var(--accent);
+    font-size: 15px; font-weight: 600; cursor: pointer; padding: 6px 4px;
+  }
+  .hdr-title { flex: 1; text-align: center; }
+  .hdr-title .t { font-size: 15px; font-weight: 700; }
+  .hdr-title .s { font-size: 11.5px; color: var(--ink-3); margin-top: 1px; }
+  .hdr .spacer { width: 48px; }
+
+  /* ---------- chat ---------- */
+  .chat-scroll { flex: 1; overflow-y: auto; padding: 14px 14px 8px; display: flex; flex-direction: column; gap: 8px; }
+  .day-sep { text-align: center; font-size: 11px; color: var(--ink-3); margin: 8px 0 2px; }
+  .msg { max-width: 76%; padding: 9px 13px; border-radius: var(--radius); font-size: 14.5px; line-height: 1.35; }
+  .msg .who { font-size: 10.5px; color: var(--ink-3); margin: 0 0 3px 2px; font-weight: 600; }
+  .them { align-self: flex-start; }
+  .them .bubble { background: var(--bubble-them); color: var(--ink); border-bottom-left-radius: 6px; }
+  .me { align-self: flex-end; }
+  .me .bubble { background: var(--bubble-me); color: #fff; border-bottom-right-radius: 6px; }
+  .them .bubble, .me .bubble { padding: 9px 13px; border-radius: var(--radius); font-size: 14.5px; line-height: 1.35; }
+
+  .snapcard {
+    align-self: flex-end;
+    width: 262px; border-radius: 20px; overflow: hidden;
+    border: 1px solid var(--line);
+    box-shadow: 0 6px 18px rgba(26,29,39,.10);
+    cursor: pointer; background: #fff;
+    transition: transform .12s ease;
+  }
+  .snapcard:active { transform: scale(.97); }
+  .snapcard .top {
+    background: linear-gradient(135deg, #4f46e5, #7c6ff0);
+    color: #fff; padding: 16px 16px 14px;
+  }
+  .snapcard .top .emoji { font-size: 30px; }
+  .snapcard .top .title { font-size: 17px; font-weight: 800; margin-top: 6px; letter-spacing: -.01em; }
+  .snapcard .top .from { font-size: 11.5px; opacity: .85; margin-top: 2px; }
+  .snapcard .bottom {
+    padding: 11px 16px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 12.5px; color: var(--ink-2); background: #fff;
+  }
+  .snapcard .cta { color: var(--accent); font-weight: 700; }
+  .snapcard.locked .top { background: linear-gradient(135deg, #15803d, #22c55e); }
+
+  .chat-foot { padding: 10px 14px 26px; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
+  .chat-foot input {
+    flex: 1; border: 1px solid var(--line); border-radius: 999px;
+    padding: 10px 14px; font-size: 14px; outline: none; color: var(--ink-3); background: #fafbfc;
+  }
+  .newsnap {
+    border: 0; background: var(--accent-soft); color: var(--accent);
+    font-weight: 700; font-size: 13px; padding: 10px 14px; border-radius: 999px; cursor: pointer;
+    white-space: nowrap;
+  }
+
+  /* ---------- shared form bits ---------- */
+  .body-scroll { flex: 1; overflow-y: auto; padding: 18px 18px 30px; }
+  .label { font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 8px; }
+  .label:first-child { margin-top: 0; }
+  .field {
+    width: 100%; border: 1.5px solid var(--line); border-radius: 14px;
+    padding: 13px 14px; font-size: 16px; outline: none; font-weight: 600; color: var(--ink);
+  }
+  .field:focus { border-color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    border: 1.5px solid var(--line); background: #fff; border-radius: 999px;
+    padding: 9px 14px; font-size: 14px; font-weight: 600; cursor: pointer; color: var(--ink-2);
+  }
+  .chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .emoji-row { display: flex; gap: 6px; }
+  .emoji-opt {
+    font-size: 22px; padding: 8px 10px; border-radius: 12px; cursor: pointer;
+    border: 1.5px solid transparent;
+  }
+  .emoji-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+
+  .primary {
+    width: 100%; border: 0; background: var(--accent); color: #fff;
+    font-size: 16px; font-weight: 800; padding: 15px; border-radius: 16px; cursor: pointer;
+    margin-top: 22px;
+  }
+  .primary:disabled { opacity: .35; cursor: default; }
+  .primary.green { background: var(--green); }
+
+  /* ---------- survey grid ---------- */
+  .grid-wrap { user-select: none; touch-action: none; }
+  .grid {
+    display: grid; gap: 3px; margin-top: 6px;
+  }
+  .g-corner, .g-day { font-size: 11.5px; font-weight: 700; color: var(--ink-2); text-align: center; padding-bottom: 4px; }
+  .g-day .d2 { display: block; font-weight: 500; color: var(--ink-3); font-size: 10.5px; }
+  .g-time { font-size: 10.5px; color: var(--ink-3); display: flex; align-items: center; justify-content: flex-end; padding-right: 7px; font-variant-numeric: tabular-nums; }
+  .cell {
+    height: 34px; border-radius: 7px; background: #f1f3f8; cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .cell.free { background: var(--accent); }
+  .hint { font-size: 12.5px; color: var(--ink-3); margin-top: 10px; text-align: center; }
+
+  .rsvp { display: flex; gap: 8px; }
+  .rsvp button {
+    flex: 1; border: 1.5px solid var(--line); background: #fff; border-radius: 14px;
+    padding: 12px 4px; font-size: 14px; font-weight: 700; cursor: pointer; color: var(--ink-2);
+  }
+  .rsvp button.on.in { border-color: var(--green); color: var(--green); background: #f0fdf4; }
+  .rsvp button.on.maybe { border-color: var(--amber); color: var(--amber); background: #fffbeb; }
+  .rsvp button.on.out { border-color: var(--red); color: var(--red); background: #fef2f2; }
+
+  /* ---------- results ---------- */
+  .best {
+    background: var(--accent-soft); border: 1.5px solid #dfe4ff; border-radius: 16px;
+    padding: 14px 16px; margin-bottom: 16px;
+  }
+  .best .bl { font-size: 11px; font-weight: 800; color: var(--accent); text-transform: uppercase; letter-spacing: .07em; }
+  .best .bv { font-size: 17px; font-weight: 800; margin-top: 3px; }
+  .best .bs { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
+  .cell.heat { cursor: default; }
+  .cell.bestwin { border: 2px solid var(--ink); }
+  .legend { display: flex; align-items: center; gap: 6px; justify-content: center; margin-top: 12px; font-size: 11px; color: var(--ink-3); }
+  .legend .sw { width: 22px; height: 10px; border-radius: 3px; }
+  .people { display: flex; flex-wrap: wrap; gap: 8px; }
+  .person {
+    display: flex; align-items: center; gap: 7px;
+    border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px 7px 8px;
+    font-size: 13.5px; font-weight: 600;
+  }
+  .person .av {
+    width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft);
+    display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: var(--accent);
+  }
+  .tooltip {
+    position: fixed; z-index: 50; pointer-events: none;
+    background: #1a1d27; color: #fff; font-size: 12px; padding: 7px 10px; border-radius: 9px;
+    max-width: 200px; display: none; box-shadow: 0 8px 20px rgba(0,0,0,.3);
+  }
+  .tooltip .tt-n { font-weight: 700; }
+  .tooltip .tt-w { color: #b9bece; margin-top: 1px; }
+
+  .toast {
+    position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%) translateY(8px);
+    background: #1a1d27; color: #fff; font-size: 13px; font-weight: 600;
+    padding: 10px 18px; border-radius: 999px; opacity: 0; transition: all .25s ease; z-index: 20;
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="phone">
+
+  <!-- CHAT -->
+  <div class="screen active" id="scr-chat">
+    <div class="hdr">
+      <div class="spacer"></div>
+      <div class="hdr-title"><div class="t">Weekend Crew 🏔</div><div class="s">4 people</div></div>
+      <div class="spacer"></div>
+    </div>
+    <div class="chat-scroll" id="chat"></div>
+    <div class="chat-foot">
+      <input placeholder="Message…" readonly>
+      <button class="newsnap" onclick="go('scr-create')">⚡ New snap</button>
+    </div>
+  </div>
+
+  <!-- CREATE -->
+  <div class="screen" id="scr-create">
+    <div class="hdr">
+      <button class="back" onclick="go('scr-chat')">‹ Chat</button>
+      <div class="hdr-title"><div class="t">New snap</div></div>
+      <div class="spacer"></div>
+    </div>
+    <div class="body-scroll">
+      <div class="label">What's the plan?</div>
+      <input class="field" id="c-title" placeholder="Banff day trip" value="Lake hike">
+      <div class="label">Vibe</div>
+      <div class="emoji-row" id="c-emoji"></div>
+      <div class="label">Which days could work?</div>
+      <div class="chips" id="c-days"></div>
+      <div class="label">Rough window</div>
+      <div class="chips" id="c-window"></div>
+      <button class="primary" onclick="createSnap()">Drop card in chat ⚡</button>
+    </div>
+  </div>
+
+  <!-- SURVEY -->
+  <div class="screen" id="scr-survey">
+    <div class="hdr">
+      <button class="back" onclick="go('scr-chat')">‹ Chat</button>
+      <div class="hdr-title"><div class="t" id="sv-title"></div><div class="s" id="sv-from"></div></div>
+      <div class="spacer"></div>
+    </div>
+    <div class="body-scroll">
+      <div class="label">Drag over times you're free</div>
+      <div class="grid-wrap"><div class="grid" id="sv-grid"></div></div>
+      <div class="hint">Tap or drag · nobody sees this but the group result</div>
+      <div class="label">You in?</div>
+      <div class="rsvp" id="sv-rsvp">
+        <button class="in" data-v="in">✅ In</button>
+        <button class="maybe" data-v="maybe">🤔 Maybe</button>
+        <button class="out" data-v="out">❌ Out</button>
+      </div>
+      <div class="label">Name</div>
+      <input class="field" id="sv-name" value="You">
+      <button class="primary" id="sv-send" onclick="sendResponse()">Send ➤</button>
+    </div>
+  </div>
+
+  <!-- RESULTS -->
+  <div class="screen" id="scr-results">
+    <div class="hdr">
+      <button class="back" onclick="go('scr-chat')">‹ Chat</button>
+      <div class="hdr-title"><div class="t" id="rs-title"></div><div class="s" id="rs-sub"></div></div>
+      <div class="spacer"></div>
+    </div>
+    <div class="body-scroll">
+      <div class="best" id="rs-best"></div>
+      <div class="label">When people are free</div>
+      <div class="grid" id="rs-grid"></div>
+      <div class="legend" id="rs-legend"></div>
+      <div class="label">Who's in</div>
+      <div class="people" id="rs-people"></div>
+      <button class="primary green" id="rs-lock" onclick="lockIn()">🔒 Lock it in</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+/* ---------------- data ---------------- */
+const TIMES = ["9:00", "10:30", "12:00", "1:30", "3:00", "4:30", "6:00", "7:30"];
+const TIME_LABEL = ["9:00a","10:30a","12:00p","1:30p","3:00p","4:30p","6:00p","7:30p","9:00p"];
+// sequential single-hue ramp (indigo), light -> dark = 0 -> everyone free
+const RAMP = ["#f1f3f8", "#dfe3f8", "#b9c3f2", "#8d9beb", "#5e6fe0", "#3f46c4"];
+const RSVP_ICON = { in: "✅", maybe: "🤔", out: "❌" };
+
+// key helper: "d,t"
+const K = (d, t) => d + "," + t;
+
+const state = {
+  events: [],
+  currentId: null,
+  rsvp: null,
+  painted: new Set(),
+};
+
+function seed() {
+  const ev = {
+    id: 1,
+    title: "Banff day trip",
+    emoji: "🏔",
+    from: "Alex",
+    days: [
+      { d1: "Fri", d2: "Aug 14" },
+      { d1: "Sat", d2: "Aug 15" },
+      { d1: "Sun", d2: "Aug 16" },
+    ],
+    locked: null,
+    responses: [
+      { name: "Maya",   rsvp: "in",    cells: paint([[1,0],[1,1],[1,2],[2,0],[2,1],[2,2],[2,3]]) },
+      { name: "Jordan", rsvp: "in",    cells: paint([[0,4],[0,5],[1,0],[1,1],[1,2],[1,3],[2,1],[2,2]]) },
+      { name: "Sam",    rsvp: "maybe", cells: paint([[1,1],[1,2],[2,2],[2,3],[2,4]]) },
+    ],
+  };
+  state.events.push(ev);
+}
+function paint(pairs) { return new Set(pairs.map(([d,t]) => K(d,t))); }
+const ev = () => state.events.find(e => e.id === state.currentId);
+
+/* ---------------- navigation ---------------- */
+function go(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+}
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+/* ---------------- chat ---------------- */
+function renderChat() {
+  const c = document.getElementById("chat");
+  c.innerHTML = `
+    <div class="day-sep">Today 4:12 PM</div>
+    <div class="msg them"><div class="who">Maya</div><div class="bubble">we should do something this weekend before summer's over 😩</div></div>
+    <div class="msg them"><div class="who">Jordan</div><div class="bubble">down. someone organize lol</div></div>
+    <div class="msg me"><div class="bubble">say less</div></div>`;
+  for (const e of state.events) {
+    c.insertAdjacentHTML("beforeend", cardHTML(e));
+    if (e.locked) c.insertAdjacentHTML("beforeend", lockedHTML(e));
+  }
+  c.scrollTop = c.scrollHeight;
+}
+function cardHTML(e) {
+  const n = e.responses.length;
+  return `<div class="snapcard" onclick="openCard(${e.id})">
+    <div class="top">
+      <div class="emoji">${e.emoji}</div>
+      <div class="title">${esc(e.title)}</div>
+      <div class="from">from ${esc(e.from)} · snap invite</div>
+    </div>
+    <div class="bottom">
+      <span>${n} answered</span><span class="cta">Tap to answer ›</span>
+    </div>
+  </div>`;
+}
+function lockedHTML(e) {
+  const ins = e.responses.filter(r => r.rsvp === "in").length;
+  return `<div class="snapcard locked" onclick="viewResults(${e.id})">
+    <div class="top">
+      <div class="emoji">✅</div>
+      <div class="title">${esc(e.title)} — locked</div>
+      <div class="from">${e.locked.label}</div>
+    </div>
+    <div class="bottom"><span>${ins} in</span><span class="cta">Details ›</span></div>
+  </div>`;
+}
+function openCard(id) {
+  state.currentId = id;
+  const e = ev();
+  const mine = e.responses.find(r => r.name === "You");
+  if (mine || e.locked) { viewResults(id); return; }
+  openSurvey();
+}
+function esc(s) { return s.replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+
+/* ---------------- create ---------------- */
+const EMOJIS = ["🏔","🏕","🍜","🎳","🏖","🎬","🥾","🍻"];
+const DAY_OPTS = ["Wed Aug 12","Thu Aug 13","Fri Aug 14","Sat Aug 15","Sun Aug 16","Mon Aug 17"];
+const WINDOWS = ["Morning","Afternoon","Evening","All day"];
+let cEmoji = "🥾", cDays = new Set(["Sat Aug 15","Sun Aug 16"]), cWindow = "All day";
+
+function renderCreate() {
+  document.getElementById("c-emoji").innerHTML = EMOJIS.map(e =>
+    `<div class="emoji-opt ${e===cEmoji?"on":""}" onclick="cEmoji='${e}';renderCreate()">${e}</div>`).join("");
+  document.getElementById("c-days").innerHTML = DAY_OPTS.map(d =>
+    `<div class="chip ${cDays.has(d)?"on":""}" onclick="toggleDay('${d}')">${d}</div>`).join("");
+  document.getElementById("c-window").innerHTML = WINDOWS.map(w =>
+    `<div class="chip ${w===cWindow?"on":""}" onclick="cWindow='${w}';renderCreate()">${w}</div>`).join("");
+}
+function toggleDay(d) {
+  if (cDays.has(d)) cDays.delete(d); else if (cDays.size < 4) cDays.add(d);
+  renderCreate();
+}
+function createSnap() {
+  const title = document.getElementById("c-title").value.trim() || "Hangout";
+  if (!cDays.size) { toast("Pick at least one day"); return; }
+  const days = DAY_OPTS.filter(d => cDays.has(d)).map(d => {
+    const [d1, ...rest] = d.split(" ");
+    return { d1, d2: rest.join(" ") };
+  });
+  state.events.push({
+    id: Date.now(), title, emoji: cEmoji, from: "Alex",
+    days, locked: null, responses: [],
+  });
+  renderChat();
+  go("scr-chat");
+  toast("Card dropped in chat ⚡");
+}
+
+/* ---------------- survey ---------------- */
+let dragging = false, dragMode = true;
+
+function openSurvey() {
+  const e = ev();
+  state.painted = new Set();
+  state.rsvp = null;
+  document.getElementById("sv-title").textContent = e.emoji + " " + e.title;
+  document.getElementById("sv-from").textContent = "from " + e.from;
+  document.getElementById("sv-rsvp").querySelectorAll("button").forEach(b => b.classList.remove("on"));
+  buildGrid(document.getElementById("sv-grid"), e, { interactive: true });
+  go("scr-survey");
+}
+
+function buildGrid(root, e, opts) {
+  const nd = e.days.length;
+  root.style.gridTemplateColumns = `52px repeat(${nd}, 1fr)`;
+  let html = `<div class="g-corner"></div>`;
+  for (const d of e.days) html += `<div class="g-day">${d.d1}<span class="d2">${d.d2}</span></div>`;
+  for (let t = 0; t < TIMES.length; t++) {
+    html += `<div class="g-time">${TIME_LABEL[t]}</div>`;
+    for (let d = 0; d < nd; d++) {
+      html += `<div class="cell${opts.interactive ? "" : " heat"}" data-d="${d}" data-t="${t}"></div>`;
+    }
+  }
+  root.innerHTML = html;
+  if (opts.interactive) attachPaint(root);
+}
+
+function attachPaint(root) {
+  const setCell = (el, on) => {
+    const key = K(el.dataset.d, el.dataset.t);
+    if (on) { state.painted.add(key); el.classList.add("free"); }
+    else { state.painted.delete(key); el.classList.remove("free"); }
+  };
+  root.onpointerdown = (evn) => {
+    const el = document.elementFromPoint(evn.clientX, evn.clientY);
+    if (!el || !el.classList.contains("cell")) return;
+    dragging = true;
+    dragMode = !state.painted.has(K(el.dataset.d, el.dataset.t));
+    setCell(el, dragMode);
+    evn.preventDefault();
+  };
+  root.onpointermove = (evn) => {
+    if (!dragging) return;
+    const el = document.elementFromPoint(evn.clientX, evn.clientY);
+    if (el && el.classList.contains("cell") && el.closest(".grid") === root) setCell(el, dragMode);
+  };
+  window.addEventListener("pointerup", () => { dragging = false; });
+}
+
+document.getElementById("sv-rsvp").addEventListener("click", (evn) => {
+  const b = evn.target.closest("button");
+  if (!b) return;
+  state.rsvp = b.dataset.v;
+  document.getElementById("sv-rsvp").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+});
+
+function sendResponse() {
+  const e = ev();
+  if (!state.rsvp) { toast("Pick In / Maybe / Out"); return; }
+  if (state.rsvp !== "out" && !state.painted.size) { toast("Mark at least one time"); return; }
+  const name = document.getElementById("sv-name").value.trim() || "You";
+  const existing = e.responses.find(r => r.name === name);
+  const resp = { name, rsvp: state.rsvp, cells: new Set(state.painted) };
+  if (existing) Object.assign(existing, resp); else e.responses.push(resp);
+  renderChat();
+  viewResults(e.id);
+  toast("Sent — no group-chat spam 🎉");
+}
+
+/* ---------------- results ---------------- */
+function viewResults(id) {
+  state.currentId = id;
+  const e = ev();
+  const counted = e.responses.filter(r => r.rsvp !== "out");
+  const n = counted.length;
+  document.getElementById("rs-title").textContent = e.emoji + " " + e.title;
+  document.getElementById("rs-sub").textContent = `${e.responses.length} answered`;
+
+  // heat counts
+  const grid = document.getElementById("rs-grid");
+  buildGrid(grid, e, { interactive: false });
+  const count = {};
+  for (const r of counted) for (const key of r.cells) count[key] = (count[key] || 0) + 1;
+
+  const best = bestWindow(e, count, n);
+
+  grid.querySelectorAll(".cell").forEach(cell => {
+    const key = K(cell.dataset.d, cell.dataset.t);
+    const k = count[key] || 0;
+    const rampIdx = n === 0 ? 0 : Math.round((k / n) * (RAMP.length - 1));
+    cell.style.background = RAMP[rampIdx];
+    if (best && best.d == cell.dataset.d && cell.dataset.t >= best.t0 && cell.dataset.t <= best.t1)
+      cell.classList.add("bestwin");
+    const who = counted.filter(r => r.cells.has(key)).map(r => r.name);
+    cell.onpointerenter = (evn) => showTip(evn, k, n, who);
+    cell.onpointerleave = hideTip;
+  });
+
+  // best banner
+  const bb = document.getElementById("rs-best");
+  if (best) {
+    const day = e.days[best.d];
+    bb.style.display = "";
+    bb.innerHTML = `<div class="bl">Best window</div>
+      <div class="bv">${day.d1} ${day.d2} · ${TIME_LABEL[best.t0]}–${TIME_LABEL[+best.t1 + 1]}</div>
+      <div class="bs">${best.k} of ${n} free${e.locked ? " · locked in ✅" : ""}</div>`;
+  } else {
+    bb.style.display = "";
+    bb.innerHTML = `<div class="bl">Best window</div><div class="bs">No availability yet — waiting on answers.</div>`;
+  }
+
+  // legend: light -> dark = fewer -> more free
+  document.getElementById("rs-legend").innerHTML =
+    `<span>0 free</span>` + RAMP.map(c => `<span class="sw" style="background:${c}"></span>`).join("") + `<span>all free</span>`;
+
+  // people
+  document.getElementById("rs-people").innerHTML = e.responses.map(r =>
+    `<div class="person"><div class="av">${esc(r.name[0])}</div>${esc(r.name)} ${RSVP_ICON[r.rsvp]}</div>`
+  ).join("") || `<div class="hint">No answers yet</div>`;
+
+  document.getElementById("rs-lock").style.display = e.locked ? "none" : "";
+  go("scr-results");
+}
+
+// densest contiguous run: max count cell, extended along its day while count stays max
+function bestWindow(e, count, n) {
+  if (!n) return null;
+  let best = null;
+  for (let d = 0; d < e.days.length; d++) {
+    for (let t0 = 0; t0 < TIMES.length; t0++) {
+      const k = count[K(d, t0)] || 0;
+      if (!k) continue;
+      let t1 = t0;
+      while (t1 + 1 < TIMES.length && (count[K(d, t1 + 1)] || 0) >= k) t1++;
+      const score = k * 100 + (t1 - t0);
+      if (!best || score > best.score) best = { d, t0, t1, k, score };
+    }
+  }
+  return best;
+}
+
+function lockIn() {
+  const e = ev();
+  const counted = e.responses.filter(r => r.rsvp !== "out");
+  const count = {};
+  for (const r of counted) for (const key of r.cells) count[key] = (count[key] || 0) + 1;
+  const best = bestWindow(e, count, counted.length);
+  if (!best) { toast("Nothing to lock yet"); return; }
+  const day = e.days[best.d];
+  e.locked = { label: `${day.d1} ${day.d2} · ${TIME_LABEL[best.t0]}–${TIME_LABEL[+best.t1 + 1]}` };
+  renderChat();
+  go("scr-chat");
+  toast("Locked in — card updated 🔒");
+}
+
+/* ---------------- tooltip ---------------- */
+function showTip(evn, k, n, who) {
+  const tip = document.getElementById("tooltip");
+  tip.innerHTML = `<div class="tt-n">${k} of ${n} free</div>` +
+    (who.length ? `<div class="tt-w">${who.map(esc).join(", ")}</div>` : "");
+  tip.style.display = "block";
+  const r = evn.target.getBoundingClientRect();
+  tip.style.left = Math.min(r.left, window.innerWidth - 170) + "px";
+  tip.style.top = (r.top - 8 - tip.offsetHeight) + "px";
+}
+function hideTip() { document.getElementById("tooltip").style.display = "none"; }
+
+/* ---------------- init ---------------- */
+seed();
+renderChat();
+renderCreate();
+</script>
+</body>
+</html>
