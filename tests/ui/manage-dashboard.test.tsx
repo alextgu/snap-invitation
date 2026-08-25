@@ -1,6 +1,6 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   ManageDashboard,
   type ManageDashboardFetcher,
@@ -24,7 +24,7 @@ const initialPayload: ManagedDashboardPayload = {
   },
   responses: [
     { displayName: "Private Ari", rsvp: "in", availableSlotStarts: [firstStart, secondStart] },
-    { displayName: "Private Bea", rsvp: "maybe", availableSlotStarts: [secondStart, thirdStart] },
+    { displayName: "Private Bea", rsvp: "maybe", availableSlotStarts: [firstStart, secondStart, thirdStart] },
   ],
   summary: {
     responseCount: 2,
@@ -34,9 +34,9 @@ const initialPayload: ManagedDashboardPayload = {
     quorumReached: false,
     presentationStage: "gathering",
     slots: [
-      { startAt: firstStart, inCount: 1, maybeCount: 0 },
-      { startAt: secondStart, inCount: 1, maybeCount: 1 },
-      { startAt: thirdStart, inCount: 0, maybeCount: 1 },
+      { startAt: firstStart, inCount: 1, maybeCount: 1, availableCount: 2 },
+      { startAt: secondStart, inCount: 1, maybeCount: 1, availableCount: 2 },
+      { startAt: thirdStart, inCount: 0, maybeCount: 1, availableCount: 1 },
     ],
   },
   recommendation: {
@@ -69,7 +69,6 @@ function lockedResponse(startAt = secondStart, endAt = "2026-09-05T16:00:00.000Z
 function renderDashboard(fetcher: ManageDashboardFetcher = vi.fn()) {
   return render(
     <ManageDashboard
-      managementToken="manage-private-token"
       initialPayload={initialPayload}
       slots={slots}
       lockWindows={lockWindows}
@@ -77,6 +76,10 @@ function renderDashboard(fetcher: ManageDashboardFetcher = vi.fn()) {
     />,
   );
 }
+
+beforeEach(() => {
+  window.history.replaceState({}, "", "/manage/manage-private-token");
+});
 
 afterEach(() => {
   cleanup();
@@ -90,8 +93,14 @@ describe("ManageDashboard", () => {
 
     expect(screen.getByRole("heading", { name: "Private responses" })).toBeVisible();
     expect(screen.getByRole("row", { name: /Private Ari In Saturday 9:00 AM, Saturday 10:00 AM/i })).toBeVisible();
-    expect(screen.getByRole("row", { name: /Private Bea Maybe Saturday 10:00 AM, Saturday 11:00 AM/i })).toBeVisible();
+    expect(screen.getByRole("row", { name: /Private Bea Maybe Saturday 9:00 AM, Saturday 10:00 AM, Saturday 11:00 AM/i })).toBeVisible();
     expect(screen.getByText(/visible only through this private host link/i)).toBeVisible();
+  });
+
+  test("renders the server aggregate count including In and Maybe availability", () => {
+    renderDashboard();
+
+    expect(screen.getByRole("gridcell", { name: /Saturday 9:00 AM, 2 of 2 available/i })).toBeVisible();
   });
 
   test("submits the selected server-provided alternate start and end", async () => {
@@ -183,6 +192,49 @@ describe("ManageDashboard", () => {
     expect(screen.getByDisplayValue(invitationUrl)).toBeVisible();
   });
 
+  test("keeps one-time named links visible after the event locks", async () => {
+    const user = userEvent.setup();
+    const invitationUrl = "https://invite.eventgo.ai/e/lake-hike?invite=named-before-lock";
+    const fetcher = vi.fn<ManageDashboardFetcher>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        event: initialPayload.event,
+        invitations: [{ suggestedName: "Ari", invitationUrl }],
+      }), { status: 201 }))
+      .mockResolvedValueOnce(lockedResponse(firstStart, thirdStart));
+    renderDashboard(fetcher);
+
+    await user.type(screen.getByLabelText("Guest names"), "Ari");
+    await user.click(screen.getByRole("button", { name: "Create named links" }));
+    expect(await screen.findByDisplayValue(invitationUrl)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Lock this time" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("This event is locked");
+    expect(screen.getByDisplayValue(invitationUrl)).toBeVisible();
+    expect(screen.getByText(/copy or download these links now/i)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Create named links" })).not.toBeInTheDocument();
+  });
+
+  test("never lets an older collecting refresh overwrite an observed lock", async () => {
+    const user = userEvent.setup();
+    let resolveRefresh: (response: Response) => void = () => undefined;
+    const deferredRefresh = new Promise<Response>((resolve) => { resolveRefresh = resolve; });
+    const fetcher = vi.fn<ManageDashboardFetcher>((input) => String(input).endsWith("/lock")
+      ? Promise.resolve(lockedResponse(firstStart, thirdStart))
+      : deferredRefresh);
+    renderDashboard(fetcher);
+
+    await user.click(screen.getByRole("button", { name: "Refresh responses" }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "Lock this time" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("This event is locked");
+
+    await act(async () => resolveRefresh(new Response(JSON.stringify(initialPayload))));
+
+    expect(screen.getByRole("status")).toHaveTextContent("This event is locked");
+    expect(screen.queryByRole("button", { name: "Lock this time" })).not.toBeInTheDocument();
+  });
+
   test("refreshes server truth after a non-locked lock conflict", async () => {
     const user = userEvent.setup();
     const refreshedPayload = {
@@ -205,7 +257,7 @@ describe("ManageDashboard", () => {
 
     expect(await screen.findByText("Private Cam")).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent("Responses changed while locking");
-    expect(fetcher).toHaveBeenNthCalledWith(2, "/api/manage/manage-private-token", { cache: "no-store" });
+    expect(fetcher).toHaveBeenNthCalledWith(2, "/api/manage/manage-private-token", expect.objectContaining({ cache: "no-store" }));
   });
 
   test("polls only after a visible collecting dashboard has waited fifteen seconds", async () => {
@@ -222,7 +274,25 @@ describe("ManageDashboard", () => {
     await vi.advanceTimersByTimeAsync(15_000);
 
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(fetcher).toHaveBeenCalledWith("/api/manage/manage-private-token", { cache: "no-store" });
+    expect(fetcher).toHaveBeenCalledWith("/api/manage/manage-private-token", expect.objectContaining({ cache: "no-store" }));
+  });
+
+  test("does not reschedule a pending poll after unmount", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    let resolveRefresh: (response: Response) => void = () => undefined;
+    const fetcher = vi.fn<ManageDashboardFetcher>().mockImplementation(() => new Promise<Response>((resolve) => {
+      resolveRefresh = resolve;
+    }));
+    const view = renderDashboard(fetcher);
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(fetcher).toHaveBeenCalledOnce();
+    view.unmount();
+    await act(async () => resolveRefresh(new Response(JSON.stringify(initialPayload))));
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   test("preserves the last good private payload and offers retry after refresh failure", async () => {
@@ -240,7 +310,6 @@ describe("ManageDashboard", () => {
   test("renders a distinct successful empty state", () => {
     render(
       <ManageDashboard
-        managementToken="manage-private-token"
         initialPayload={{
           ...initialPayload,
           responses: [],
@@ -249,7 +318,7 @@ describe("ManageDashboard", () => {
             responseCount: 0,
             inCount: 0,
             maybeCount: 0,
-            slots: initialPayload.summary.slots.map((slot) => ({ ...slot, inCount: 0, maybeCount: 0 })),
+            slots: initialPayload.summary.slots.map((slot) => ({ ...slot, inCount: 0, maybeCount: 0, availableCount: 0 })),
             presentationStage: "spark",
           },
           recommendation: null,

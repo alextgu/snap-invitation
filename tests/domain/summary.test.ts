@@ -30,8 +30,8 @@ test("summarizes every generated slot without response identities", () => {
     quorumReached: false,
     presentationStage: "gathering",
     slots: [
-      { startAt: "2026-09-05T13:00:00.000Z", inCount: 1, maybeCount: 1 },
-      { startAt: "2026-09-05T14:00:00.000Z", inCount: 0, maybeCount: 1 },
+      { startAt: "2026-09-05T13:00:00.000Z", inCount: 1, maybeCount: 1, availableCount: 2 },
+      { startAt: "2026-09-05T14:00:00.000Z", inCount: 0, maybeCount: 1, availableCount: 1 },
     ],
   });
   const serializedSummary = JSON.stringify(summary);

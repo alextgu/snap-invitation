@@ -36,26 +36,28 @@ export function Heatmap({ slots, counts, responseCount, recommendation }: Heatma
       </div>
       <p className="heatmap-hint">Every cell includes the exact count; darker shading is only a visual aid.</p>
       <div className="heatmap-grid" role="grid" aria-label="Availability by time">
-        {slots.map((slot) => {
-          const count = counts[slot.startAt] ?? 0;
-          const recommended = isRecommended(slot.startAt, recommendation);
-          const availableText = `${count} of ${responseCount} available`;
-          return (
-            <div
-              role="gridcell"
-              aria-label={`${slotLabel(slot)}, ${availableText}${recommended ? ", Best overlap" : ""}`}
-              className="heatmap-cell"
-              data-recommended={recommended}
-              data-strength={responseCount === 0 ? 0 : Math.ceil((count / responseCount) * 4)}
-              key={slot.startAt}
-            >
-              <span className="heatmap-time" aria-hidden="true">{slotLabel(slot)}</span>
-              <strong aria-hidden="true">{count} / {responseCount}</strong>
-              <span className="heatmap-count" aria-hidden="true">available</span>
-              {recommended ? <span className="recommended-mark" aria-hidden="true">★</span> : null}
-            </div>
-          );
-        })}
+        <div className="heatmap-row" role="row">
+          {slots.map((slot) => {
+            const count = counts[slot.startAt] ?? 0;
+            const recommended = isRecommended(slot.startAt, recommendation);
+            const availableText = `${count} of ${responseCount} available`;
+            return (
+              <div
+                role="gridcell"
+                aria-label={`${slotLabel(slot)}, ${availableText}${recommended ? ", Best overlap" : ""}`}
+                className="heatmap-cell"
+                data-recommended={recommended}
+                data-strength={responseCount === 0 ? 0 : Math.ceil((count / responseCount) * 4)}
+                key={slot.startAt}
+              >
+                <span className="heatmap-time" aria-hidden="true">{slotLabel(slot)}</span>
+                <strong aria-hidden="true">{count} / {responseCount}</strong>
+                <span className="heatmap-count" aria-hidden="true">available</span>
+                {recommended ? <span className="recommended-mark" aria-hidden="true">★</span> : null}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </section>
   );

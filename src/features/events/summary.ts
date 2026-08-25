@@ -9,6 +9,7 @@ export type SlotSummary = {
   startAt: string;
   inCount: number;
   maybeCount: number;
+  availableCount: number;
 };
 
 export type EventSummary = {
@@ -46,11 +47,16 @@ export function summarizeEvent(event: EventRecord, responses: readonly ResponseR
     outCount,
     quorumReached,
     presentationStage: presentationStage(event, responses.length, quorumReached),
-    slots: generateSlots(event).map(({ startAt }) => ({
-      startAt,
-      inCount: countAvailable(inResponses, startAt),
-      maybeCount: countAvailable(maybeResponses, startAt),
-    })),
+    slots: generateSlots(event).map(({ startAt }) => {
+      const slotInCount = countAvailable(inResponses, startAt);
+      const slotMaybeCount = countAvailable(maybeResponses, startAt);
+      return {
+        startAt,
+        inCount: slotInCount,
+        maybeCount: slotMaybeCount,
+        availableCount: slotInCount + slotMaybeCount,
+      };
+    }),
   };
 }
 

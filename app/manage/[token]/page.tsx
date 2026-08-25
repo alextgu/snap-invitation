@@ -1,18 +1,23 @@
-import { headers } from "next/headers";
+import { env } from "cloudflare:workers";
 import { notFound } from "next/navigation";
+import { createApiRuntime, type ApiEnvironment } from "../../api/runtime";
 import { EventGoLogo } from "../../components/eventgo-logo";
 import { ManageDashboard } from "./manage-dashboard";
 import { loadManagedDashboardPage } from "./page-data";
 
 type ManagePageProps = { params: Promise<{ token: string }> };
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+async function readManagedEvent(managementToken: string): Promise<unknown | null> {
+  const { service } = await createApiRuntime(env as unknown as ApiEnvironment);
+  return service.getManagedEvent(managementToken);
+}
+
 export default async function ManagePage({ params }: ManagePageProps) {
-  const [{ token }, requestHeaders] = await Promise.all([params, headers()]);
-  const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
-  const protocol = requestHeaders.get("x-forwarded-proto") ?? "https";
-  const model = host
-    ? await loadManagedDashboardPage(fetch, `${protocol}://${host}`, token)
-    : { kind: "error" as const };
+  const { token } = await params;
+  const model = await loadManagedDashboardPage(readManagedEvent, token);
 
   if (model.kind === "not-found") notFound();
 
@@ -24,14 +29,12 @@ export default async function ManagePage({ params }: ManagePageProps) {
       </header>
       {model.kind === "ready" ? (
         <ManageDashboard
-          managementToken={token}
           initialPayload={model.initialPayload}
           slots={model.slots}
           lockWindows={model.lockWindows}
-          publicUrl={model.publicUrl}
         />
       ) : (
-        <ManageDashboard managementToken={token} initialPayload={null} slots={[]} lockWindows={[]} />
+        <ManageDashboard initialPayload={null} slots={[]} lockWindows={[]} />
       )}
     </main>
   );

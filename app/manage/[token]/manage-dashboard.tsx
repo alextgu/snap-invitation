@@ -37,11 +37,9 @@ export type ManageDashboardFetcher = (input: RequestInfo | URL, init?: RequestIn
 type NamedInvitation = { suggestedName: string; invitationUrl: string };
 
 type ManageDashboardProps = {
-  managementToken: string;
   initialPayload: ManagedDashboardPayload | null;
   slots: readonly AvailabilitySlot[];
   lockWindows: readonly LockWindowOption[];
-  publicUrl?: string;
   fetcher?: ManageDashboardFetcher;
 };
 
@@ -51,10 +49,68 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function dashboardSummary(value: unknown): EventSummary | null {
+  if (!isRecord(value) || !Array.isArray(value.slots)) return null;
+  const stages: PresentationStage[] = ["spark", "gathering", "ready", "confirmed"];
+  if (
+    typeof value.responseCount !== "number"
+    || typeof value.inCount !== "number"
+    || typeof value.maybeCount !== "number"
+    || typeof value.outCount !== "number"
+    || typeof value.quorumReached !== "boolean"
+    || !stages.includes(value.presentationStage as PresentationStage)
+    || value.slots.some((slot) => !isRecord(slot)
+      || typeof slot.startAt !== "string"
+      || typeof slot.inCount !== "number"
+      || typeof slot.maybeCount !== "number"
+      || typeof slot.availableCount !== "number")
+  ) return null;
+  return {
+    responseCount: value.responseCount,
+    inCount: value.inCount,
+    maybeCount: value.maybeCount,
+    outCount: value.outCount,
+    quorumReached: value.quorumReached,
+    presentationStage: value.presentationStage as PresentationStage,
+    slots: value.slots.map((slot) => {
+      const source = slot as Record<string, unknown>;
+      return {
+        startAt: source.startAt as string,
+        inCount: source.inCount as number,
+        maybeCount: source.maybeCount as number,
+        availableCount: source.availableCount as number,
+      };
+    }),
+  };
+}
+
+function dashboardRecommendation(value: unknown): RecommendedWindow | null | undefined {
+  if (value === null) return null;
+  return isRecord(value)
+    && typeof value.startAt === "string"
+    && typeof value.endAt === "string"
+    && typeof value.inCount === "number"
+    && typeof value.maybeCount === "number"
+    ? {
+      startAt: value.startAt,
+      endAt: value.endAt,
+      inCount: value.inCount,
+      maybeCount: value.maybeCount,
+    }
+    : undefined;
+}
+
+function privateManageEndpoint(): string {
+  const pathname = window.location.pathname.replace(/\/+$/, "");
+  if (!/^\/manage\/[^/]+$/.test(pathname)) throw new Error("Invalid private management route.");
+  return `/api${pathname}`;
+}
+
 function managedPayload(value: unknown): ManagedDashboardPayload | null {
   if (!isRecord(value) || !isRecord(value.event) || !isRecord(value.summary) || !Array.isArray(value.responses)) return null;
   const event = value.event;
-  const summary = value.summary;
+  const summary = dashboardSummary(value.summary);
+  const recommendation = dashboardRecommendation(value.recommendation);
   if (
     typeof event.publicSlug !== "string"
     || typeof event.title !== "string"
@@ -64,16 +120,10 @@ function managedPayload(value: unknown): ManagedDashboardPayload | null {
     || (event.status !== "collecting" && event.status !== "locked")
     || (event.lockedStartAt !== null && typeof event.lockedStartAt !== "string")
     || (event.lockedEndAt !== null && typeof event.lockedEndAt !== "string")
-    || typeof summary.responseCount !== "number"
-    || typeof summary.inCount !== "number"
-    || typeof summary.maybeCount !== "number"
-    || typeof summary.outCount !== "number"
-    || typeof summary.quorumReached !== "boolean"
-    || !Array.isArray(summary.slots)
+    || !summary
+    || recommendation === undefined
   ) return null;
 
-  const stages: PresentationStage[] = ["spark", "gathering", "ready", "confirmed"];
-  if (!stages.includes(summary.presentationStage as PresentationStage)) return null;
   const responses = value.responses.flatMap((response): PrivateResponse[] => {
     if (!isRecord(response)
       || typeof response.displayName !== "string"
@@ -100,14 +150,8 @@ function managedPayload(value: unknown): ManagedDashboardPayload | null {
       lockedEndAt: event.lockedEndAt as string | null,
     },
     responses,
-    summary: summary as EventSummary,
-    recommendation: isRecord(value.recommendation)
-      && typeof value.recommendation.startAt === "string"
-      && typeof value.recommendation.endAt === "string"
-      && typeof value.recommendation.inCount === "number"
-      && typeof value.recommendation.maybeCount === "number"
-      ? value.recommendation as RecommendedWindow
-      : null,
+    summary,
+    recommendation,
   };
 }
 
@@ -175,12 +219,39 @@ function invitationResults(value: unknown): NamedInvitation[] | null {
   return invitations.length === value.invitations.length ? invitations : null;
 }
 
+type NamedLinkResultsProps = {
+  eventSlug: string;
+  invitations: readonly NamedInvitation[];
+  copyStatus: string | null;
+  onCopy(invitation: NamedInvitation): Promise<void>;
+};
+
+function NamedLinkResults({ eventSlug, invitations, copyStatus, onCopy }: NamedLinkResultsProps) {
+  if (invitations.length === 0) return null;
+  const downloadText = invitations.map((invitation) => `${invitation.suggestedName}\t${invitation.invitationUrl}`).join("\n");
+  const downloadHref = `data:text/plain;charset=utf-8,${encodeURIComponent(downloadText)}`;
+  return (
+    <div className="named-link-results" aria-labelledby="named-links-heading">
+      <h3 id="named-links-heading">One-time named links</h3>
+      <p className="private-warning">Copy or download these links now. They stay here only until you navigate away and cannot be recovered.</p>
+      <ul>
+        {invitations.map((invitation) => (
+          <li key={invitation.invitationUrl}>
+            <label className="link-field"><span>{invitation.suggestedName}</span><input readOnly value={invitation.invitationUrl} /></label>
+            <button className="secondary-button" type="button" onClick={() => void onCopy(invitation)}>Copy {invitation.suggestedName}’s link</button>
+          </li>
+        ))}
+      </ul>
+      <a className="secondary-link" href={downloadHref} download={`${eventSlug}-named-links.txt`}>Download named links</a>
+      {copyStatus ? <p role="status">{copyStatus}</p> : null}
+    </div>
+  );
+}
+
 export function ManageDashboard({
-  managementToken,
   initialPayload,
   slots,
   lockWindows,
-  publicUrl,
   fetcher = fetch,
 }: ManageDashboardProps) {
   const [payload, setPayload] = useState(initialPayload);
@@ -196,37 +267,59 @@ export function ManageDashboard({
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const confirmDialogRef = useRef<HTMLDialogElement>(null);
-  const manageEndpoint = `/api/manage/${encodeURIComponent(managementToken)}`;
+  const refreshSequenceRef = useRef(0);
+  const refreshControllerRef = useRef<AbortController | null>(null);
   const selectedWindow = lockWindows.find((window) => window.startAt === selectedStartAt) ?? null;
 
+  const invalidateRefresh = useCallback(() => {
+    refreshSequenceRef.current += 1;
+    refreshControllerRef.current?.abort();
+    refreshControllerRef.current = null;
+  }, []);
+
   const refresh = useCallback(async () => {
+    const sequence = refreshSequenceRef.current + 1;
+    refreshSequenceRef.current = sequence;
+    refreshControllerRef.current?.abort();
+    const controller = new AbortController();
+    refreshControllerRef.current = controller;
     try {
-      const response = await fetcher(manageEndpoint, { cache: "no-store" });
+      const response = await fetcher(privateManageEndpoint(), { cache: "no-store", signal: controller.signal });
       const body: unknown = await response.json().catch(() => null);
       const next = response.ok ? managedPayload(body) : null;
       if (!next) throw new Error("refresh failed");
-      setPayload(next);
+      if (controller.signal.aborted || sequence !== refreshSequenceRef.current) return;
+      setPayload((current) => current?.event.status === "locked" && next.event.status === "collecting"
+        ? current
+        : next);
       setRefreshError(null);
     } catch {
+      if (controller.signal.aborted || sequence !== refreshSequenceRef.current) return;
       setRefreshError("We couldn’t refresh the private responses. Your last update is still shown.");
+    } finally {
+      if (refreshControllerRef.current === controller) refreshControllerRef.current = null;
     }
-  }, [fetcher, manageEndpoint]);
+  }, [fetcher]);
+
+  useEffect(() => () => invalidateRefresh(), [invalidateRefresh]);
 
   useEffect(() => {
     if (payload?.event.status !== "collecting") return;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
     const schedule = () => {
       if (timeout) clearTimeout(timeout);
-      if (document.visibilityState !== "visible") return;
+      if (disposed || document.visibilityState !== "visible") return;
       timeout = setTimeout(async () => {
         await refresh();
-        schedule();
+        if (!disposed) schedule();
       }, 15_000);
     };
     const handleVisibility = () => schedule();
     document.addEventListener("visibilitychange", handleVisibility);
     schedule();
     return () => {
+      disposed = true;
       if (timeout) clearTimeout(timeout);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
@@ -245,15 +338,14 @@ export function ManageDashboard({
   function applyLockedState(value: unknown): boolean {
     const event = lockedEvent(value);
     if (!event) return false;
+    invalidateRefresh();
+    const nextSummary = isRecord(value) ? dashboardSummary(value.summary) : null;
+    const nextRecommendation = isRecord(value) ? dashboardRecommendation(value.recommendation) : undefined;
     setPayload((current) => current ? {
       ...current,
       event,
-      summary: isRecord(value) && isRecord(value.summary)
-        ? value.summary as EventSummary
-        : { ...current.summary, presentationStage: "confirmed" },
-      recommendation: isRecord(value) && "recommendation" in value
-        ? value.recommendation as RecommendedWindow | null
-        : current.recommendation,
+      summary: nextSummary ?? { ...current.summary, presentationStage: "confirmed" },
+      recommendation: nextRecommendation === undefined ? current.recommendation : nextRecommendation,
     } : current);
     setConfirmBelowQuorum(false);
     return true;
@@ -264,7 +356,7 @@ export function ManageDashboard({
     setBusy("lock");
     setActionError(null);
     try {
-      const response = await fetcher(`${manageEndpoint}/lock`, {
+      const response = await fetcher(`${privateManageEndpoint()}/lock`, {
         method: "POST",
         cache: "no-store",
         headers: { "content-type": "application/json" },
@@ -301,7 +393,7 @@ export function ManageDashboard({
     setBusy("invitations");
     setActionError(null);
     try {
-      const response = await fetcher(`${manageEndpoint}/invitations`, {
+      const response = await fetcher(`${privateManageEndpoint()}/invitations`, {
         method: "POST",
         cache: "no-store",
         headers: { "content-type": "application/json" },
@@ -344,22 +436,26 @@ export function ManageDashboard({
   }
 
   const { event, responses, summary, recommendation } = payload;
-  const counts = Object.fromEntries(summary.slots.map((slot) => [slot.startAt, slot.inCount]));
-  const shareUrl = publicUrl ?? `/e/${encodeURIComponent(event.publicSlug)}`;
+  const counts = Object.fromEntries(summary.slots.map((slot) => [slot.startAt, slot.availableCount]));
+  const shareUrl = `/e/${encodeURIComponent(event.publicSlug)}`;
 
   if (event.status === "locked" && event.lockedStartAt && event.lockedEndAt) {
     return (
-      <section className="manage-card locked-manage-card" aria-labelledby="locked-heading">
-        <p className="eyebrow">Plan confirmed</p>
-        <h1 id="locked-heading"><span aria-hidden="true">{event.emoji}</span> {event.title}</h1>
-        <p role="status">This event is locked. The final time cannot be changed.</p>
-        <p className="locked-window">{formatWindow({ startAt: event.lockedStartAt, endAt: event.lockedEndAt }, event.timezone)}</p>
-      </section>
+      <div className="manage-dashboard">
+        <section className="manage-card locked-manage-card" aria-labelledby="locked-heading">
+          <p className="eyebrow">Plan confirmed</p>
+          <h1 id="locked-heading"><span aria-hidden="true">{event.emoji}</span> {event.title}</h1>
+          <p role="status">This event is locked. The final time cannot be changed.</p>
+          <p className="locked-window">{formatWindow({ startAt: event.lockedStartAt, endAt: event.lockedEndAt }, event.timezone)}</p>
+        </section>
+        {invitations.length > 0 ? (
+          <section className="manage-panel" aria-label="Saved named links">
+            <NamedLinkResults eventSlug={event.publicSlug} invitations={invitations} copyStatus={copyStatus} onCopy={copyInvitation} />
+          </section>
+        ) : null}
+      </div>
     );
   }
-
-  const downloadText = invitations.map((invitation) => `${invitation.suggestedName}\t${invitation.invitationUrl}`).join("\n");
-  const downloadHref = `data:text/plain;charset=utf-8,${encodeURIComponent(downloadText)}`;
 
   return (
     <div className="manage-dashboard">
@@ -441,22 +537,7 @@ export function ManageDashboard({
           </label>
           <button className="secondary-button" type="submit" disabled={busy !== null}>{busy === "invitations" ? "Creating…" : "Create named links"}</button>
         </form>
-        {invitations.length > 0 ? (
-          <div className="named-link-results" aria-labelledby="named-links-heading">
-            <h3 id="named-links-heading">One-time named links</h3>
-            <p className="private-warning">Copy or download these links now. They stay here only until you navigate away and cannot be recovered.</p>
-            <ul>
-              {invitations.map((invitation) => (
-                <li key={invitation.invitationUrl}>
-                  <label className="link-field"><span>{invitation.suggestedName}</span><input readOnly value={invitation.invitationUrl} /></label>
-                  <button className="secondary-button" type="button" onClick={() => void copyInvitation(invitation)}>Copy {invitation.suggestedName}’s link</button>
-                </li>
-              ))}
-            </ul>
-            <a className="secondary-link" href={downloadHref} download={`${event.publicSlug}-named-links.txt`}>Download named links</a>
-            {copyStatus ? <p role="status">{copyStatus}</p> : null}
-          </div>
-        ) : null}
+        <NamedLinkResults eventSlug={event.publicSlug} invitations={invitations} copyStatus={copyStatus} onCopy={copyInvitation} />
       </section>
 
       {confirmBelowQuorum ? (

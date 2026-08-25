@@ -43,9 +43,9 @@ const managedApiPayload = {
     quorumReached: false,
     presentationStage: "gathering",
     slots: [
-      { startAt: "2026-09-05T13:00:00.000Z", inCount: 1, maybeCount: 0 },
-      { startAt: "2026-09-05T14:00:00.000Z", inCount: 1, maybeCount: 0 },
-      { startAt: "2026-09-05T15:00:00.000Z", inCount: 0, maybeCount: 0 },
+      { startAt: "2026-09-05T13:00:00.000Z", inCount: 1, maybeCount: 0, availableCount: 1 },
+      { startAt: "2026-09-05T14:00:00.000Z", inCount: 1, maybeCount: 0, availableCount: 1 },
+      { startAt: "2026-09-05T15:00:00.000Z", inCount: 0, maybeCount: 0, availableCount: 0 },
     ],
   },
   recommendation: {
@@ -57,34 +57,30 @@ const managedApiPayload = {
   },
 };
 
-test("loads private page data without caching or serializing repository identifiers", async () => {
-  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(managedApiPayload)));
+test("loads private page data directly without serializing secrets or repository identifiers", async () => {
+  const getManagedEvent = vi.fn().mockResolvedValue(managedApiPayload);
 
-  const result = await loadManagedDashboardPage(fetcher, "https://invite.eventgo.ai", "manage/token");
+  const result = await loadManagedDashboardPage(getManagedEvent, "manage/token");
 
-  expect(fetcher).toHaveBeenCalledWith(
-    "https://invite.eventgo.ai/api/manage/manage%2Ftoken",
-    { cache: "no-store" },
-  );
+  expect(getManagedEvent).toHaveBeenCalledWith("manage/token");
   expect(result.kind).toBe("ready");
   if (result.kind !== "ready") throw new Error("expected ready model");
   expect(result.lockWindows).toEqual([
     { startAt: "2026-09-05T13:00:00.000Z", endAt: "2026-09-05T15:00:00.000Z" },
     { startAt: "2026-09-05T14:00:00.000Z", endAt: "2026-09-05T16:00:00.000Z" },
   ]);
-  expect(result.publicUrl).toBe("https://invite.eventgo.ai/e/lake-hike");
   expect(result.initialPayload.responses).toEqual([{
     displayName: "Ari",
     rsvp: "in",
     availableSlotStarts: ["2026-09-05T13:00:00.000Z"],
   }]);
-  expect(JSON.stringify(result)).not.toMatch(/internal-event-id|internal-response-id|private-identity-hash|private@example.com|private-summary-marker|private-recommendation-marker/);
+  expect(JSON.stringify(result)).not.toMatch(/manage\/token|internal-event-id|internal-response-id|private-identity-hash|private@example.com|private-summary-marker|private-recommendation-marker/);
 });
 
 test("distinguishes a missing private route from a retryable server failure", async () => {
-  const notFound = vi.fn().mockResolvedValue(new Response("{}", { status: 404 }));
-  const failed = vi.fn().mockResolvedValue(new Response("{}", { status: 500 }));
+  const notFound = vi.fn().mockResolvedValue(null);
+  const failed = vi.fn().mockRejectedValue(new Error("database unavailable"));
 
-  await expect(loadManagedDashboardPage(notFound, "https://invite.eventgo.ai", "missing")).resolves.toEqual({ kind: "not-found" });
-  await expect(loadManagedDashboardPage(failed, "https://invite.eventgo.ai", "private")).resolves.toEqual({ kind: "error" });
+  await expect(loadManagedDashboardPage(notFound, "missing")).resolves.toEqual({ kind: "not-found" });
+  await expect(loadManagedDashboardPage(failed, "private")).resolves.toEqual({ kind: "error" });
 });

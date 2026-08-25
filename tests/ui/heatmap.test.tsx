@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 import { Heatmap } from "../../app/components/heatmap";
 
@@ -29,6 +29,13 @@ describe("Heatmap", () => {
 
     expect(screen.getByRole("gridcell", { name: "Saturday 9:00 AM, 3 of 4 available" })).toBeVisible();
     expect(screen.getByText("3 / 4")).toBeVisible();
+  });
+
+  test("owns every gridcell through an accessible row", () => {
+    render(<Heatmap slots={slotFixtures} counts={{}} responseCount={4} />);
+
+    const row = screen.getByRole("row");
+    expect(within(row).getAllByRole("gridcell")).toHaveLength(slotFixtures.length);
   });
 
   test("marks every cell in the server-recommended duration-sized window", () => {

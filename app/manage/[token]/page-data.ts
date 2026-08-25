@@ -4,7 +4,7 @@ import type { RecommendedWindow } from "../../../src/features/events/recommendat
 import type { EventStatus, PresentationStage, Rsvp } from "../../../src/features/events/contracts";
 import type { LockWindowOption, ManagedDashboardPayload } from "./manage-dashboard";
 
-type PageDataFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+type ManagedEventReader = (managementToken: string) => Promise<unknown | null>;
 
 export type ManagedDashboardPageData =
   | {
@@ -12,7 +12,6 @@ export type ManagedDashboardPageData =
     initialPayload: ManagedDashboardPayload;
     slots: AvailabilitySlot[];
     lockWindows: LockWindowOption[];
-    publicUrl: string;
   }
   | { kind: "not-found" }
   | { kind: "error" };
@@ -92,7 +91,8 @@ function summary(value: unknown): EventSummary | null {
     || value.slots.some((slot) => !isRecord(slot)
       || typeof slot.startAt !== "string"
       || typeof slot.inCount !== "number"
-      || typeof slot.maybeCount !== "number")
+      || typeof slot.maybeCount !== "number"
+      || typeof slot.availableCount !== "number")
   ) return null;
   return {
     responseCount: value.responseCount,
@@ -107,6 +107,7 @@ function summary(value: unknown): EventSummary | null {
         startAt: source.startAt as string,
         inCount: source.inCount as number,
         maybeCount: source.maybeCount as number,
+        availableCount: source.availableCount as number,
       };
     }),
   };
@@ -160,18 +161,13 @@ function addHours(startAt: string, hours: number): string {
 }
 
 export async function loadManagedDashboardPage(
-  fetcher: PageDataFetcher,
-  origin: string,
+  getManagedEvent: ManagedEventReader,
   managementToken: string,
 ): Promise<ManagedDashboardPageData> {
   try {
-    const response = await fetcher(
-      `${origin.replace(/\/+$/, "")}/api/manage/${encodeURIComponent(managementToken)}`,
-      { cache: "no-store" },
-    );
-    if (response.status === 404) return { kind: "not-found" };
-    if (!response.ok) return { kind: "error" };
-    const parsed = dashboardModel(await response.json().catch(() => null));
+    const managed = await getManagedEvent(managementToken);
+    if (!managed) return { kind: "not-found" };
+    const parsed = dashboardModel(managed);
     if (!parsed) return { kind: "error" };
 
     const slots = generateSlots(parsed.event);
@@ -184,7 +180,6 @@ export async function loadManagedDashboardPage(
       initialPayload: parsed.payload,
       slots,
       lockWindows,
-      publicUrl: new URL(`/e/${encodeURIComponent(parsed.event.publicSlug)}`, `${origin.replace(/\/+$/, "")}/`).toString(),
     };
   } catch {
     return { kind: "error" };
