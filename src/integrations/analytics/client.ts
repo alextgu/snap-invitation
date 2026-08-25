@@ -6,6 +6,7 @@ import type { BeforeSendFn } from "posthog-js";
 export type ClientAnalyticsEventName =
   | "invite_create_started"
   | "invite_created"
+  | "invite_response_started"
   | "invite_share_clicked";
 
 type ClientAnalyticsProperties = never;
@@ -16,6 +17,7 @@ let clientPromise: Promise<PosthogClient | null> | null = null;
 const CLIENT_ANALYTICS_EVENTS: ReadonlySet<ClientAnalyticsEventName> = new Set([
   "invite_create_started",
   "invite_created",
+  "invite_response_started",
   "invite_share_clicked",
 ]);
 

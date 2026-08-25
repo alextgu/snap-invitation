@@ -27,13 +27,14 @@ describe("client invitation analytics", () => {
     const { captureClientEvent } = await import("../../src/integrations/analytics/client");
 
     captureClientEvent("invite_created");
+    captureClientEvent("invite_response_started");
     (captureClientEvent as (name: string, properties?: Record<string, unknown>) => void)("$pageview");
     (captureClientEvent as (name: string, properties?: Record<string, unknown>) => void)(
       "invite_share_clicked",
       { url: "https://invite.eventgo.ai/manage/secret" },
     );
 
-    await vi.waitFor(() => expect(posthog.capture).toHaveBeenCalledWith("invite_created", undefined));
+    await vi.waitFor(() => expect(posthog.capture).toHaveBeenCalledWith("invite_response_started", undefined));
     expect(posthog.init).toHaveBeenCalledWith("public-key", expect.objectContaining({
       api_host: "https://analytics.eventgo.ai",
       autocapture: false,
@@ -61,6 +62,6 @@ describe("client invitation analytics", () => {
       properties: { token: "public-key", $current_url: "https://invite.eventgo.ai/manage/secret" },
     })).toEqual({ event: "invite_created", properties: { token: "public-key" } });
     expect(initOptions.before_send({ event: "$pageview", properties: { token: "public-key" } })).toBeNull();
-    expect(posthog.capture).toHaveBeenCalledTimes(1);
+    expect(posthog.capture).toHaveBeenCalledTimes(2);
   });
 });
