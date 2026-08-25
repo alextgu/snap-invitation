@@ -10,7 +10,7 @@ type HeatmapProps = {
 
 function slotLabel(slot: AvailabilitySlot): string {
   const [year, month, day] = slot.localDate.split("-").map(Number);
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
     weekday: "long",
     hour: "numeric",

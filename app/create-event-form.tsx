@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { EventCard } from "./components/event-card";
 import { captureClientEvent } from "../src/integrations/analytics/client";
 import type { CreateEventInput } from "../src/features/events/contracts";
@@ -72,7 +72,9 @@ async function postEvent(input: CreateEventInput): Promise<Response> {
   });
 }
 
-export function CreateEventForm({ fetcher = postEvent, timezone = defaultTimezone() }: CreateEventFormProps) {
+export function CreateEventForm({ fetcher = postEvent, timezone }: CreateEventFormProps) {
+  const [resolvedTimezone, setResolvedTimezone] = useState(timezone ?? "UTC");
+  const [dateOptions, setDateOptions] = useState<DateOption[]>([]);
   const [title, setTitle] = useState("");
   const [emoji, setEmoji] = useState("🎉");
   const [description, setDescription] = useState("");
@@ -86,7 +88,11 @@ export function CreateEventForm({ fetcher = postEvent, timezone = defaultTimezon
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdInvite, setCreatedInvite] = useState<CreatedInvite | null>(null);
-  const dateOptions = nextCandidateDates();
+
+  useEffect(() => {
+    setResolvedTimezone(timezone ?? defaultTimezone());
+    setDateOptions(nextCandidateDates());
+  }, [timezone]);
 
   function toggleDate(value: string): void {
     setCandidateDates((selected) => {
@@ -105,7 +111,7 @@ export function CreateEventForm({ fetcher = postEvent, timezone = defaultTimezon
       emoji: emoji.trim(),
       description: optionalValue(description),
       location: optionalValue(location),
-      timezone,
+      timezone: resolvedTimezone,
       candidateDates,
       dailyStartHour,
       dailyEndHour,
@@ -212,7 +218,7 @@ export function CreateEventForm({ fetcher = postEvent, timezone = defaultTimezon
 
       <fieldset>
         <legend>When should it happen?</legend>
-        <p className="field-hint">Choose one-hour cells in your local time ({timezone}).</p>
+        <p className="field-hint">Choose one-hour cells in your local time ({resolvedTimezone}).</p>
         <div className="time-controls">
           <label>
             <span>Daily window start</span>

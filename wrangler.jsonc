@@ -4,11 +4,15 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-05-22",
   "compatibility_flags": ["nodejs_compat"],
+  "triggers": {
+    "crons": ["0 8 * * *"]
+  },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "eventgo-invitation",
-      "database_id": "replace-with-d1-database-id"
+      "database_id": "replace-with-d1-database-id",
+      "migrations_dir": "drizzle"
     }
   ],
   "vars": {

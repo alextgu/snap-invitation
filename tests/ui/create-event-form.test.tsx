@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { CreateEventForm, type EventCreateFetcher } from "../../app/create-event-form";
 
@@ -32,10 +33,24 @@ const createdEvent = {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
 describe("CreateEventForm", () => {
+  test("keeps browser-derived timezone and dates out of server markup", () => {
+    const resolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (this: Intl.DateTimeFormat) {
+      return { ...resolvedOptions.call(this), timeZone: "America/Toronto" };
+    });
+
+    const serverMarkup = renderToString(<CreateEventForm />);
+
+    expect(serverMarkup).toContain("UTC");
+    expect(serverMarkup).not.toContain("America/Toronto");
+    expect(serverMarkup).not.toContain("data-testid=\"candidate-date\"");
+  });
+
   test("submits the bounded event shape and reveals both links", async () => {
     const user = userEvent.setup();
     const fetcher = vi.fn<EventCreateFetcher>().mockResolvedValue(

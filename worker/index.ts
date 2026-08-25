@@ -1,4 +1,5 @@
 import appRouter from "vinext/server/app-router-entry";
+import { runScheduledRetention } from "../src/features/retention/service";
 
 export interface D1Database {
   prepare(query: string): unknown;
@@ -20,8 +21,15 @@ interface ExecutionContextLike {
   waitUntil(promise: Promise<unknown>): void;
 }
 
+interface ScheduledControllerLike {
+  scheduledTime: number;
+}
+
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContextLike) {
     return appRouter.fetch(request, env as unknown as Parameters<typeof appRouter.fetch>[1], ctx);
+  },
+  scheduled(controller: ScheduledControllerLike, env: Env, ctx: ExecutionContextLike) {
+    ctx.waitUntil(runScheduledRetention(env.DB, new Date(controller.scheduledTime).toISOString()));
   },
 };

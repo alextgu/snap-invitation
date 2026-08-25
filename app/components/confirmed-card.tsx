@@ -21,7 +21,7 @@ type ConfirmedCardProps = {
 function formatWindow(event: ConfirmedEvent): string {
   const start = new Date(event.lockedStartAt);
   const end = new Date(event.lockedEndAt);
-  const dateAndStart = new Intl.DateTimeFormat(undefined, {
+  const dateAndStart = new Intl.DateTimeFormat("en-US", {
     timeZone: event.timezone,
     weekday: "long",
     month: "long",
@@ -30,7 +30,7 @@ function formatWindow(event: ConfirmedEvent): string {
     hour: "numeric",
     minute: "2-digit",
   }).format(start);
-  const endTime = new Intl.DateTimeFormat(undefined, {
+  const endTime = new Intl.DateTimeFormat("en-US", {
     timeZone: event.timezone,
     hour: "numeric",
     minute: "2-digit",

@@ -167,7 +167,7 @@ function errorMessage(value: unknown, fallback: string): string {
 }
 
 function formatInstant(instant: string, timezone: string): string {
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
     weekday: "long",
     month: "short",
@@ -178,7 +178,7 @@ function formatInstant(instant: string, timezone: string): string {
 }
 
 function formatWindow(window: LockWindowOption, timezone: string): string {
-  return `${formatInstant(window.startAt, timezone)} – ${new Intl.DateTimeFormat(undefined, {
+  return `${formatInstant(window.startAt, timezone)} – ${new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
     hour: "numeric",
     minute: "2-digit",
@@ -189,7 +189,7 @@ function slotName(startAt: string, slots: readonly AvailabilitySlot[]): string {
   const slot = slots.find((candidate) => candidate.startAt === startAt);
   if (!slot) return formatInstant(startAt, "UTC");
   const [year, month, day] = slot.localDate.split("-").map(Number);
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
     weekday: "long",
     hour: "numeric",

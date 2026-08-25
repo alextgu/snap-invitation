@@ -31,7 +31,7 @@ function isPublicEventPayload(value: unknown): value is PublicEventPayload {
 
 function dateLabel(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
     weekday: "long",
     month: "long",
@@ -39,11 +39,18 @@ function dateLabel(date: string): string {
   }).format(new Date(Date.UTC(year, month - 1, day, 12)));
 }
 
+function requestProtocol(requestHeaders: Headers, host: string): "http" | "https" {
+  const forwardedProtocol = requestHeaders.get("x-forwarded-proto")?.split(",", 1)[0]?.trim();
+  if (forwardedProtocol === "http" || forwardedProtocol === "https") return forwardedProtocol;
+  const hostname = host.startsWith("[") ? host.slice(1, host.indexOf("]")) : host.split(":", 1)[0];
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" ? "http" : "https";
+}
+
 async function publicEvent(slug: string): Promise<PublicEventPayload | null> {
   const requestHeaders = await headers();
   const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
   if (!host) return null;
-  const protocol = requestHeaders.get("x-forwarded-proto") ?? "https";
+  const protocol = requestProtocol(requestHeaders, host);
   const response = await fetch(`${protocol}://${host}/api/events/${encodeURIComponent(slug)}`, { cache: "no-store" });
   if (!response.ok) return null;
   const payload: unknown = await response.json().catch(() => null);

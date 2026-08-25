@@ -13,7 +13,7 @@ type AvailabilityGridProps = {
 function slotLabel(slot: AvailabilitySlot): string {
   const [year, month, day] = slot.localDate.split("-").map(Number);
   const localTime = new Date(Date.UTC(year, month - 1, day, slot.localHour));
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
     weekday: "long",
     hour: "numeric",
