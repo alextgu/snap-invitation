@@ -7,7 +7,6 @@ import type {
   ParseResult,
   ResponseRecord,
 } from "./contracts";
-import { summarizeEvent } from "./summary";
 
 export type RecommendedWindow = {
   startAt: string;
@@ -86,11 +85,12 @@ export function validateLock(
     return { ok: false, error: "Choose a valid event window." };
   }
 
-  if (countAvailableForWindow(responses, "in", input.startAt, event.durationHours) === 0) {
+  const inCount = countAvailableForWindow(responses, "in", input.startAt, event.durationHours);
+  if (inCount === 0) {
     return { ok: false, error: "Choose a window with an available In guest." };
   }
 
-  if (!summarizeEvent(event, responses).quorumReached && !input.confirmBelowQuorum) {
+  if (inCount < event.quorum && !input.confirmBelowQuorum) {
     return { ok: false, error: "Confirm that you want to lock before quorum." };
   }
 

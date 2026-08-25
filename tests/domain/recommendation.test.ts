@@ -6,15 +6,49 @@ import {
 } from "../../src/features/events/recommendation";
 import { eventFixture, responseFixture } from "../helpers/fixtures";
 
-test("ranks in count, then maybe count, then earliest start", () => {
-  const recommendation = recommendWindow(eventFixture(), [
-    responseFixture({ rsvp: "in", availableSlotStarts: ["2026-09-05T13:00:00.000Z", "2026-09-05T14:00:00.000Z"] }),
-    responseFixture({ rsvp: "maybe", availableSlotStarts: ["2026-09-05T13:00:00.000Z", "2026-09-05T14:00:00.000Z"], id: "response_002" }),
+test("ranks windows by In count before Maybe count", () => {
+  const recommendation = recommendWindow(eventFixture({ dailyStartHour: 9, dailyEndHour: 11, durationHours: 1 }), [
+    responseFixture({ id: "response_001", rsvp: "in", availableSlotStarts: ["2026-09-05T13:00:00.000Z"] }),
+    responseFixture({ id: "response_002", rsvp: "in", availableSlotStarts: ["2026-09-05T13:00:00.000Z", "2026-09-05T14:00:00.000Z"] }),
+    responseFixture({ id: "response_003", rsvp: "maybe", availableSlotStarts: ["2026-09-05T14:00:00.000Z"] }),
+    responseFixture({ id: "response_004", rsvp: "maybe", availableSlotStarts: ["2026-09-05T14:00:00.000Z"] }),
+    responseFixture({ id: "response_005", rsvp: "maybe", availableSlotStarts: ["2026-09-05T14:00:00.000Z"] }),
   ]);
 
   assert.deepEqual(recommendation, {
     startAt: "2026-09-05T13:00:00.000Z",
+    endAt: "2026-09-05T14:00:00.000Z",
+    inCount: 2,
+    maybeCount: 0,
+  });
+});
+
+test("ranks windows by Maybe count after tied In counts", () => {
+  const recommendation = recommendWindow(eventFixture({ dailyStartHour: 9, dailyEndHour: 11, durationHours: 1 }), [
+    responseFixture({ id: "response_001", rsvp: "in", availableSlotStarts: ["2026-09-05T13:00:00.000Z"] }),
+    responseFixture({ id: "response_002", rsvp: "in", availableSlotStarts: ["2026-09-05T14:00:00.000Z"] }),
+    responseFixture({ id: "response_003", rsvp: "maybe", availableSlotStarts: ["2026-09-05T13:00:00.000Z", "2026-09-05T14:00:00.000Z"] }),
+    responseFixture({ id: "response_004", rsvp: "maybe", availableSlotStarts: ["2026-09-05T14:00:00.000Z"] }),
+  ]);
+
+  assert.deepEqual(recommendation, {
+    startAt: "2026-09-05T14:00:00.000Z",
     endAt: "2026-09-05T15:00:00.000Z",
+    inCount: 1,
+    maybeCount: 2,
+  });
+});
+
+test("ranks tied windows by earliest start", () => {
+  const recommendation = recommendWindow(eventFixture({ dailyStartHour: 9, dailyEndHour: 11, durationHours: 1 }), [
+    responseFixture({ id: "response_001", rsvp: "in", availableSlotStarts: ["2026-09-05T13:00:00.000Z"] }),
+    responseFixture({ id: "response_002", rsvp: "in", availableSlotStarts: ["2026-09-05T14:00:00.000Z"] }),
+    responseFixture({ id: "response_003", rsvp: "maybe", availableSlotStarts: ["2026-09-05T13:00:00.000Z", "2026-09-05T14:00:00.000Z"] }),
+  ]);
+
+  assert.deepEqual(recommendation, {
+    startAt: "2026-09-05T13:00:00.000Z",
+    endAt: "2026-09-05T14:00:00.000Z",
     inCount: 1,
     maybeCount: 1,
   });
@@ -46,6 +80,18 @@ test("returns no recommendation when the event has no duration-sized window", ()
 
 test("below-quorum lock requires explicit confirmation", () => {
   const result = validateLock(eventFixture({ quorum: 4 }), [responseFixture({ rsvp: "in" })], {
+    startAt: "2026-09-05T13:00:00.000Z",
+    confirmBelowQuorum: false,
+  });
+
+  assert.deepEqual(result, { ok: false, error: "Confirm that you want to lock before quorum." });
+});
+
+test("requires confirmation when the selected window is below an event-wide quorum", () => {
+  const result = validateLock(eventFixture({ dailyStartHour: 9, dailyEndHour: 12, quorum: 2 }), [
+    responseFixture({ id: "response_001", rsvp: "in", availableSlotStarts: ["2026-09-05T13:00:00.000Z", "2026-09-05T14:00:00.000Z"] }),
+    responseFixture({ id: "response_002", rsvp: "in", availableSlotStarts: ["2026-09-05T14:00:00.000Z", "2026-09-05T15:00:00.000Z"] }),
+  ], {
     startAt: "2026-09-05T13:00:00.000Z",
     confirmBelowQuorum: false,
   });

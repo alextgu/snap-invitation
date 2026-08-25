@@ -15,11 +15,12 @@ test("quorum counts only in responses", () => {
 
 test("summarizes every generated slot without response identities", () => {
   const event = eventFixture({ dailyStartHour: 9, dailyEndHour: 11 });
-  const summary = summarizeEvent(event, [
+  const responses = [
     responseFixture({ rsvp: "in", availableSlotStarts: ["2026-09-05T13:00:00.000Z"] }),
     responseFixture({ rsvp: "maybe", availableSlotStarts: ["2026-09-05T13:00:00.000Z", "2026-09-05T14:00:00.000Z"] }),
     responseFixture({ rsvp: "out", availableSlotStarts: [], id: "response_002" }),
-  ]);
+  ];
+  const summary = summarizeEvent(event, responses);
 
   assert.deepEqual(summary, {
     responseCount: 3,
@@ -33,7 +34,17 @@ test("summarizes every generated slot without response identities", () => {
       { startAt: "2026-09-05T14:00:00.000Z", inCount: 0, maybeCount: 1 },
     ],
   });
-  assert.equal(JSON.stringify(summary).includes("Ari"), false);
+  const serializedSummary = JSON.stringify(summary);
+  for (const privateValue of [
+    event.id,
+    event.managementTokenHash,
+    responses[0].id,
+    responses[0].guestIdentityHash,
+    responses[0].displayName,
+    "availableSlotStarts",
+  ]) {
+    assert.equal(serializedSummary.includes(privateValue), false);
+  }
 });
 
 test("derives stages from responses, quorum, and locked status", () => {
