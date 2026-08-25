@@ -1,33 +1,16 @@
-import { headers } from "next/headers";
+import { env } from "cloudflare:workers";
 import { notFound } from "next/navigation";
+import { createApiRuntime, type ApiEnvironment } from "../../api/runtime";
 import { ConfirmedCard } from "../../components/confirmed-card";
 import { EventGoLogo } from "../../components/eventgo-logo";
+import { loadGuestEventPage } from "./page-data";
 import { buildGuestPageModel } from "./page-model";
 import { RsvpForm } from "./rsvp-form";
 import { buildEventMetadata } from "../../../src/features/events/metadata";
-import type { PublicEventPayload } from "../../../src/features/events/service";
 
 type EventPageProps = {
   params: Promise<{ slug: string }>;
 };
-
-function isPublicEventPayload(value: unknown): value is PublicEventPayload {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  const event = candidate.event;
-  const summary = candidate.summary;
-  const eventRecord = typeof event === "object" && event !== null ? event as Record<string, unknown> : null;
-  const summaryRecord = typeof summary === "object" && summary !== null ? summary as Record<string, unknown> : null;
-  return eventRecord !== null
-    && typeof eventRecord.title === "string"
-    && typeof eventRecord.emoji === "string"
-    && typeof eventRecord.publicSlug === "string"
-    && (eventRecord.status === "collecting" || eventRecord.status === "locked")
-    && Array.isArray(eventRecord.candidateDates)
-    && summaryRecord !== null
-    && typeof summaryRecord.responseCount === "number"
-    && (eventRecord.status !== "locked" || typeof summaryRecord.inCount === "number");
-}
 
 function dateLabel(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
@@ -39,28 +22,15 @@ function dateLabel(date: string): string {
   }).format(new Date(Date.UTC(year, month - 1, day, 12)));
 }
 
-function requestProtocol(requestHeaders: Headers, host: string): "http" | "https" {
-  const forwardedProtocol = requestHeaders.get("x-forwarded-proto")?.split(",", 1)[0]?.trim();
-  if (forwardedProtocol === "http" || forwardedProtocol === "https") return forwardedProtocol;
-  const hostname = host.startsWith("[") ? host.slice(1, host.indexOf("]")) : host.split(":", 1)[0];
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" ? "http" : "https";
-}
-
-async function publicEvent(slug: string): Promise<PublicEventPayload | null> {
-  const requestHeaders = await headers();
-  const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host");
-  if (!host) return null;
-  const protocol = requestProtocol(requestHeaders, host);
-  const response = await fetch(`${protocol}://${host}/api/events/${encodeURIComponent(slug)}`, { cache: "no-store" });
-  if (!response.ok) return null;
-  const payload: unknown = await response.json().catch(() => null);
-  return isPublicEventPayload(payload) ? payload : null;
+async function readPublicEvent(slug: string) {
+  const { service } = await createApiRuntime(env as unknown as ApiEnvironment);
+  return service.getPublicEvent(slug);
 }
 
 export async function generateMetadata({ params }: EventPageProps) {
   const { slug } = await params;
-  const payload = await publicEvent(slug);
-  return payload ? buildEventMetadata(payload) : {
+  const model = await loadGuestEventPage(readPublicEvent, slug);
+  return model.kind === "ready" ? buildEventMetadata(model.payload) : {
     title: "Event invitation | EventGo",
     description: "Plan a private group event with EventGo.",
     openGraph: {
@@ -73,8 +43,9 @@ export async function generateMetadata({ params }: EventPageProps) {
 
 export default async function EventPage({ params }: EventPageProps) {
   const { slug } = await params;
-  const payload = await publicEvent(slug);
-  if (!payload) notFound();
+  const model = await loadGuestEventPage(readPublicEvent, slug);
+  if (model.kind !== "ready") notFound();
+  const payload = model.payload;
   const { event } = payload;
   const pageModel = buildGuestPageModel(payload);
 

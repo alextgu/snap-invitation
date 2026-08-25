@@ -82,6 +82,7 @@ Server analytics allowlist event names and numeric/boolean funnel properties, ge
 - The management URL is a bearer capability. Do not paste it into tickets, logs, analytics, screenshots, chat, or shell history.
 - Browser guest identity is an opaque `HttpOnly`, `SameSite=Lax` cookie. Named invitation identity takes precedence and raw browser identity is never persisted.
 - Collecting public reads exclude individual responses and In counts. Locked public reads expose only the confirmed window and approved In count. Individual names/availability are private to the matching guest and host management view.
+- Guest-page server rendering calls the internal event service with the D1 binding. It must not construct a self-fetch origin from `Host`, `Forwarded`, or `X-Forwarded-*` request headers.
 - Retention logs exactly `{ deletedCount }`; never add event IDs, slugs, capabilities, names, or addresses.
 
 Rotate Resend/PostHog secrets by creating the replacement upstream, running `npx wrangler secret put <NAME>`, verifying production, then revoking the old credential. A host capability rotates only through `/recover` after matching the stored host email; responses remain neutral to prevent enumeration.
@@ -140,7 +141,7 @@ Post-deploy checks:
 
 At the first broken boundary, stop and preserve the failing request time, Worker version, status, and redacted route. Never preserve a raw capability. Check in order:
 
-1. Browser render: home/guest/manage page loads without hydration, console, focus, or overflow errors.
+1. Browser render: home/guest/manage page loads without hydration, console, focus, or overflow errors. Treat any reintroduction of header-derived guest-page self-fetch as a security regression.
 2. Client to API: expected request method/path/status appears; no rate-limit or validation envelope.
 3. API runtime: `DB` binding exists and schema initialization/migration succeeded.
 4. D1 write/read: a response written by one guest appears only to that guest and the host; public reads remain redacted.

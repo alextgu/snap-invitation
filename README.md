@@ -10,7 +10,7 @@ After lock, the private host view emits a strict canonical URL for `https://even
 
 ## Architecture
 
-- vinext/React App Router renders the host, guest, recovery, and private management views.
+- vinext/React App Router renders the host, guest, recovery, and private management views. Guest server rendering reads through the internal event service and D1 binding; it never derives a fetch origin from request headers.
 - Route handlers expose the public and private HTTP contracts.
 - Domain services enforce validation, identity precedence, privacy redaction, quorum, recommendation, and immutable lock behavior.
 - Cloudflare D1 stores events, hashed capabilities, invitations, private responses, and rate-limit windows.

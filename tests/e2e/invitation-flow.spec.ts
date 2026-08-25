@@ -35,16 +35,17 @@ async function submitPrivateResponse(context: BrowserContext, guestUrl: string, 
   return page;
 }
 
-test("host collects two private responses and locks a plan", async ({ browser }) => {
+test("host collects two private responses and locks a plan", async ({ browser }, testInfo) => {
   const evidence: BrowserEvidence = {
     consoleErrors: [],
     pageErrors: [],
     failedApiResponses: [],
     successfulApiRequests: [],
   };
-  const host = await browser.newContext();
-  const guestA = await browser.newContext();
-  const guestB = await browser.newContext();
+  const runKey = `${Date.now()}-${testInfo.workerIndex}`;
+  const host = await browser.newContext({ extraHTTPHeaders: { "CF-Connecting-IP": `e2e-host-${runKey}` } });
+  const guestA = await browser.newContext({ extraHTTPHeaders: { "CF-Connecting-IP": `e2e-guest-a-${runKey}` } });
+  const guestB = await browser.newContext({ extraHTTPHeaders: { "CF-Connecting-IP": `e2e-guest-b-${runKey}` } });
   const hostPage = await host.newPage();
   captureEvidence(hostPage, evidence);
 
@@ -56,9 +57,21 @@ test("host collects two private responses and locks a plan", async ({ browser })
 
   const guestUrl = await hostPage.getByLabel("Guest link").inputValue();
   const manageUrl = await hostPage.getByLabel("Private management link").inputValue();
+  const eventSlug = new URL(guestUrl).pathname.split("/").at(-1);
+  expect(eventSlug).toBeTruthy();
   expect(guestUrl).toContain("/e/");
   expect(manageUrl).toContain("/manage/");
   expect(guestUrl).not.toBe(manageUrl);
+
+  const spoofedHeaderResponse = await host.request.get(guestUrl, {
+    headers: {
+      host: "localhost:3000",
+      "x-forwarded-host": "attacker.invalid",
+      "x-forwarded-proto": "http",
+    },
+  });
+  expect(spoofedHeaderResponse.status()).toBe(200);
+  expect(await spoofedHeaderResponse.text()).toContain("Lake hike");
 
   const guestAPage = await submitPrivateResponse(guestA, guestUrl, "Ari", evidence);
   await submitPrivateResponse(guestB, guestUrl, "Bea", evidence);
@@ -68,8 +81,30 @@ test("host collects two private responses and locks a plan", async ({ browser })
   expect(guestACookie?.value).toBeTruthy();
   expect(guestBCookie?.value).toBeTruthy();
   expect(guestACookie?.value).not.toBe(guestBCookie?.value);
+
+  await guestAPage.reload();
+  await expect(guestAPage.getByLabel("Your name")).toHaveValue("Ari");
+  await expect(guestAPage.getByRole("radio", { name: "In" })).toBeChecked();
+  await expect(guestAPage.getByRole("checkbox").nth(0)).toBeChecked();
+  await expect(guestAPage.getByRole("checkbox").nth(1)).toBeChecked();
   await expect(guestAPage.getByText("Bea")).toHaveCount(0);
   await expect(guestAPage.getByRole("heading", { name: "Private responses" })).toHaveCount(0);
+
+  const publicResponse = await guestA.request.get(`/api/events/${eventSlug}`);
+  expect(publicResponse.status()).toBe(200);
+  const publicPayload = await publicResponse.json() as Record<string, unknown>;
+  expect(Object.keys(publicPayload).sort()).toEqual(["event", "summary"]);
+  expect(Object.keys(publicPayload.event as Record<string, unknown>).sort()).toEqual([
+    "candidateDates", "createdAt", "dailyEndHour", "dailyStartHour", "description", "durationHours",
+    "emoji", "location", "lockedEndAt", "lockedStartAt", "publicSlug", "quorum", "status", "timezone",
+    "title", "updatedAt",
+  ]);
+  expect(publicPayload.summary).toEqual({
+    responseCount: 2,
+    quorumReached: true,
+    presentationStage: "ready",
+  });
+  expect(JSON.stringify(publicPayload)).not.toMatch(/Ari|Bea|responses|hostEmail|management|inCount|maybeCount|outCount|availableSlotStarts/i);
 
   await hostPage.goto(manageUrl);
   await expect(hostPage.getByText("2 total responses")).toBeVisible();
@@ -84,7 +119,7 @@ test("host collects two private responses and locks a plan", async ({ browser })
   await expect(guestAPage.getByRole("heading", { name: "Make it official with EventGo" })).toHaveCount(0);
 
   expect(evidence.successfulApiRequests.some((entry) => entry.startsWith("POST /api/events "))).toBe(true);
-  expect(evidence.successfulApiRequests.filter((entry) => entry.includes("/rsvp 200"))).toHaveLength(4);
+  expect(evidence.successfulApiRequests.filter((entry) => entry.includes("/rsvp 200"))).toHaveLength(5);
   expect(evidence.successfulApiRequests.some((entry) => entry.includes("/lock 200"))).toBe(true);
   expect(evidence.failedApiResponses).toEqual([]);
   expect(evidence.consoleErrors).toEqual([]);
