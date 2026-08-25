@@ -22,7 +22,8 @@ function slotLabel(slot: AvailabilitySlot): string {
 }
 
 export function AvailabilityGrid({ slots, selected, onChange, disabled = false }: AvailabilityGridProps) {
-  const selectedRef = useRef(new Set(selected));
+  const selectedSet = new Set(selected);
+  const selectedRef = useRef(selectedSet);
   const paintValueRef = useRef<boolean | null>(null);
   const handledPointerRef = useRef(false);
 
@@ -38,7 +39,7 @@ export function AvailabilityGrid({ slots, selected, onChange, disabled = false }
     };
   }, []);
 
-  selectedRef.current = new Set(selected);
+  selectedRef.current = selectedSet;
 
   function commit(next: Set<string>): void {
     selectedRef.current = next;
@@ -62,7 +63,7 @@ export function AvailabilityGrid({ slots, selected, onChange, disabled = false }
   return (
     <div className="availability-grid" aria-label="Your availability">
       {slots.map((slot) => {
-        const isSelected = selected.includes(slot.startAt);
+        const isSelected = selectedSet.has(slot.startAt);
         const stateId = `availability-state-${slot.startAt}`;
         return (
           <label className="availability-cell" data-selected={isSelected} key={slot.startAt}>

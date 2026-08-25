@@ -179,7 +179,7 @@ export function RsvpForm({ event, inviteToken, fetcher = requestRsvp }: RsvpForm
   }
 
   return (
-    <form className="rsvp-form" onSubmit={submit} noValidate onFocus={captureStarted}>
+    <form className="rsvp-form" onSubmit={submit} noValidate onFocus={captureStarted} onPointerDown={captureStarted}>
       <div className="form-intro">
         <p className="eyebrow">Your private response</p>
         <h2>Can you make it?</h2>

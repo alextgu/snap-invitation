@@ -1,7 +1,11 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { RsvpForm, type RsvpFetcher } from "../../app/e/[slug]/rsvp-form";
+
+const analytics = vi.hoisted(() => ({ captureClientEvent: vi.fn() }));
+
+vi.mock("../../src/integrations/analytics/client", () => analytics);
 
 const publicEvent = {
   event: {
@@ -29,7 +33,10 @@ function ownResponse(response: unknown = null, suggestedName: string | null = nu
   return new Response(JSON.stringify({ ...publicEvent, response, suggestedName }));
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  analytics.captureClientEvent.mockReset();
+});
 
 describe("RsvpForm", () => {
   test("submits Out with no availability cells", async () => {
@@ -136,5 +143,20 @@ describe("RsvpForm", () => {
     expect(screen.getByRole("status")).toHaveTextContent("This event has been confirmed.");
     expect(screen.queryByRole("button", { name: "Save response" })).not.toBeInTheDocument();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  test("captures response start once when pointer painting is the first interaction", async () => {
+    const fetcher = vi.fn<RsvpFetcher>().mockResolvedValue(ownResponse());
+    render(<RsvpForm event={publicEvent} fetcher={fetcher} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save response" })).toBeEnabled());
+
+    fireEvent.pointerDown(screen.getByRole("checkbox", { name: "Saturday 9:00 AM" }));
+    fireEvent.pointerEnter(screen.getByRole("checkbox", { name: "Saturday 10:00 AM" }), { buttons: 1 });
+    fireEvent.pointerUp(window);
+
+    expect(analytics.captureClientEvent).toHaveBeenCalledOnce();
+    expect(analytics.captureClientEvent).toHaveBeenCalledWith("invite_response_started");
+    fireEvent.focus(screen.getByLabelText("Your name"));
+    expect(analytics.captureClientEvent).toHaveBeenCalledOnce();
   });
 });
