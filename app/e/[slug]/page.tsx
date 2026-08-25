@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { ConfirmedCard } from "../../components/confirmed-card";
 import { EventGoLogo } from "../../components/eventgo-logo";
+import { buildGuestPageModel } from "./page-model";
 import { RsvpForm } from "./rsvp-form";
 import { buildEventMetadata } from "../../../src/features/events/metadata";
 import type { PublicEventPayload } from "../../../src/features/events/service";
@@ -68,6 +69,7 @@ export default async function EventPage({ params }: EventPageProps) {
   const payload = await publicEvent(slug);
   if (!payload) notFound();
   const { event } = payload;
+  const pageModel = buildGuestPageModel(payload);
 
   return (
     <main className="guest-shell">
@@ -90,18 +92,9 @@ export default async function EventPage({ params }: EventPageProps) {
         </dl>
       </section>
 
-      {event.status === "locked" && event.lockedStartAt && event.lockedEndAt && typeof payload.summary.inCount === "number" ? (
-        <ConfirmedCard
-          event={{
-            title: event.title,
-            emoji: event.emoji,
-            timezone: event.timezone,
-            lockedStartAt: event.lockedStartAt,
-            lockedEndAt: event.lockedEndAt,
-          }}
-          inCount={payload.summary.inCount}
-        />
-      ) : <RsvpForm event={payload} />}
+      {pageModel.kind === "confirmed"
+        ? <ConfirmedCard {...pageModel.cardProps} />
+        : <RsvpForm {...pageModel.rsvpProps} />}
     </main>
   );
 }

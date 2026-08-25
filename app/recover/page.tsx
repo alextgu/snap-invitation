@@ -7,16 +7,25 @@ export type RecoveryFetcher = (input: RequestInfo | URL, init?: RequestInit) => 
 
 const SUCCESS_COPY = "If those details match an invitation, a fresh management link is on its way.";
 
+function decodedSlug(value: string): string | null {
+  try {
+    const decoded = decodeURIComponent(value);
+    return decoded && !decoded.includes("/") ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
 function normalizedSlug(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
   try {
     const url = new URL(trimmed);
     const match = url.pathname.match(/^\/e\/([^/]+)\/?$/);
-    return match ? decodeURIComponent(match[1]) : null;
+    return match ? decodedSlug(match[1]) : null;
   } catch {
     const match = trimmed.match(/^(?:e\/)?([^/?#]+)\/?$/);
-    return match ? decodeURIComponent(match[1]) : null;
+    return match ? decodedSlug(match[1]) : null;
   }
 }
 
@@ -29,9 +38,14 @@ export default function RecoverPage({ fetcher = fetch }: { fetcher?: RecoveryFet
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    setAccepted(false);
     const publicSlug = normalizedSlug(invitation);
     if (!publicSlug) {
       setError("Enter a guest invitation URL or slug.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Enter a valid recovery email.");
       return;
     }
     setError(null);

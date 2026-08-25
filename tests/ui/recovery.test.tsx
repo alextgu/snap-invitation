@@ -42,4 +42,40 @@ describe("management-link recovery", () => {
     expect(Object.keys(JSON.parse(String(init.body))).sort()).toEqual(["email", "publicSlug"]);
     expect(await screen.findByRole("status")).toHaveTextContent(successCopy);
   });
+
+  test.each([
+    "%E0%A4%A",
+    "https://invite.eventgo.ai/e/%E0%A4%A",
+  ])("treats a malformed percent-encoded slug as a normal validation error: %s", async (invitation) => {
+    const user = userEvent.setup();
+    const fetcher = vi.fn<RecoveryFetcher>();
+    render(<RecoverPage fetcher={fetcher} />);
+
+    await user.type(screen.getByLabelText("Guest invitation URL or slug"), invitation);
+    await user.type(screen.getByLabelText("Recovery email"), "host@example.com");
+    await user.click(screen.getByRole("button", { name: "Send a fresh management link" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a guest invitation URL or slug.");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  test.each(["", "not-an-email", "host @example.com"])(
+    "retains values and rejects a missing or malformed recovery email: %s",
+    async (email) => {
+      const user = userEvent.setup();
+      const fetcher = vi.fn<RecoveryFetcher>();
+      render(<RecoverPage fetcher={fetcher} />);
+
+      await user.type(screen.getByLabelText("Guest invitation URL or slug"), "lake-hike");
+      if (email) await user.type(screen.getByLabelText("Recovery email"), email);
+      await user.click(screen.getByRole("button", { name: "Send a fresh management link" }));
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter a valid recovery email.");
+      expect(screen.getByLabelText("Guest invitation URL or slug")).toHaveValue("lake-hike");
+      expect(screen.getByLabelText("Recovery email")).toHaveValue(email);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
 });

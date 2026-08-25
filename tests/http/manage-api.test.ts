@@ -104,11 +104,11 @@ test("handoff authenticates privately and records only server-side click analyti
   const { analytics, events } = createAnalyticsCapture();
   const accepted = await postHandoffHandler(
     new Request("https://app.test/api/manage/manage-raw/handoff", { method: "POST" }),
-    { service, analytics, token: "manage-raw", builderBaseUrl: "https://eventgo.ca/create-event" },
+    { service, analytics, token: "manage-raw", builderBaseUrl: "https://eventgo.ai/eventgo-event-builder" },
   );
   const rejected = await postHandoffHandler(
     new Request("https://app.test/api/manage/wrong-secret/handoff", { method: "POST" }),
-    { service, analytics, token: "wrong-secret", builderBaseUrl: "https://eventgo.ca/create-event" },
+    { service, analytics, token: "wrong-secret", builderBaseUrl: "https://eventgo.ai/eventgo-event-builder" },
   );
 
   assert.equal(accepted.status, 409);
@@ -136,7 +136,7 @@ test("locked handoff returns only the safe EventGo URL and captures immediately 
   };
   const response = await postHandoffHandler(
     new Request("https://app.test/api/manage/manage-raw/handoff", { method: "POST" }),
-    { service, analytics, token: "manage-raw", builderBaseUrl: "https://eventgo.ca/create-event" },
+    { service, analytics, token: "manage-raw", builderBaseUrl: "https://eventgo.ai/eventgo-event-builder" },
   );
   const body = await response.json();
 
@@ -144,7 +144,7 @@ test("locked handoff returns only the safe EventGo URL and captures immediately 
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(captured, true);
   assert.deepEqual(Object.keys(body), ["url"]);
-  assert.match(body.url, /^https:\/\/eventgo\.ca\/create-event\?/);
+  assert.match(body.url, /^https:\/\/eventgo\.ai\/eventgo-event-builder\?/);
   assert.doesNotMatch(JSON.stringify(body), /Private Ari|manage-raw|host@example/);
 });
 

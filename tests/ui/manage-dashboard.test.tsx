@@ -90,7 +90,7 @@ afterEach(() => {
 describe("ManageDashboard", () => {
   test("posts to the path-derived handoff route before navigating to the returned URL", async () => {
     const user = userEvent.setup();
-    const handoffUrl = "https://eventgo.ca/create-event?title=Lake+hike";
+    const handoffUrl = "https://eventgo.ai/eventgo-event-builder?title=Lake+hike";
     const fetcher = vi.fn<ManageDashboardFetcher>().mockResolvedValue(new Response(JSON.stringify({ url: handoffUrl })));
     const navigate = vi.fn();
     render(
@@ -120,6 +120,38 @@ describe("ManageDashboard", () => {
       cache: "no-store",
     });
     expect(fetcher.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]);
+  });
+
+  test.each([
+    "https://eventgo.ai.evil.test/eventgo-event-builder?title=Lake+hike",
+    "https://eventgo.ai/create-event?title=Lake+hike",
+  ])("refuses an unapproved server-returned handoff URL: %s", async (handoffUrl) => {
+    const user = userEvent.setup();
+    const fetcher = vi.fn<ManageDashboardFetcher>().mockResolvedValue(new Response(JSON.stringify({ url: handoffUrl })));
+    const navigate = vi.fn();
+    render(
+      <ManageDashboard
+        initialPayload={{
+          ...initialPayload,
+          event: {
+            ...initialPayload.event,
+            status: "locked",
+            lockedStartAt: firstStart,
+            lockedEndAt: thirdStart,
+          },
+          summary: { ...initialPayload.summary, presentationStage: "confirmed" },
+        }}
+        slots={slots}
+        lockWindows={lockWindows}
+        fetcher={fetcher}
+        navigate={navigate}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Make it official with EventGo" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn’t open EventGo");
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   test("renders individual names, RSVP states, and availability only in the private dashboard", () => {

@@ -21,10 +21,10 @@ test("handoff contains exactly the approved event fields and attribution", () =>
     invitationToken: "invitation-secret",
     hostEmail: "host@example.com",
     id: "event_001",
-  }, "https://eventgo.ca/create-event?unapproved=discarded#private");
+  }, "https://eventgo.ai/eventgo-event-builder?unapproved=discarded#private");
 
-  assert.equal(url.origin, "https://eventgo.ca");
-  assert.equal(url.pathname, "/create-event");
+  assert.equal(url.origin, "https://eventgo.ai");
+  assert.equal(url.pathname, "/eventgo-event-builder");
   assert.deepEqual([...url.searchParams.keys()].sort(), [
     "description",
     "ends_at",
@@ -54,15 +54,29 @@ test("handoff contains exactly the approved event fields and attribution", () =>
 });
 
 test("handoff omits blank optional text and rejects unsafe builder bases", () => {
-  const url = buildEventGoHandoffUrl({ ...lockedEvent, description: " ", location: null }, "https://eventgo.ca/create-event");
+  const url = buildEventGoHandoffUrl({ ...lockedEvent, description: " ", location: null }, "https://eventgo.ai/eventgo-event-builder");
 
   assert.equal(url.searchParams.has("description"), false);
   assert.equal(url.searchParams.has("location"), false);
-  assert.throws(() => buildEventGoHandoffUrl(lockedEvent, "http://eventgo.ca/create-event"), /HTTPS/);
-  assert.throws(() => buildEventGoHandoffUrl(lockedEvent, "https://user:secret@eventgo.ca/create-event"), /credentials/);
 });
 
 test("handoff rejects incomplete locked data and invalid attendance", () => {
-  assert.throws(() => buildEventGoHandoffUrl({ ...lockedEvent, lockedEndAt: null }, "https://eventgo.ca/create-event"), /locked/);
-  assert.throws(() => buildEventGoHandoffUrl({ ...lockedEvent, inCount: 2.5 }, "https://eventgo.ca/create-event"), /attendance/);
+  assert.throws(() => buildEventGoHandoffUrl({ ...lockedEvent, lockedEndAt: null }, "https://eventgo.ai/eventgo-event-builder"), /locked/);
+  assert.throws(() => buildEventGoHandoffUrl({ ...lockedEvent, inCount: 2.5 }, "https://eventgo.ai/eventgo-event-builder"), /attendance/);
+});
+
+test("handoff rejects every destination except the exact approved EventGo builder", () => {
+  const invalidDestinations = [
+    "http://eventgo.ai/eventgo-event-builder",
+    "https://user:secret@eventgo.ai/eventgo-event-builder",
+    "https://eventgo.ai.evil.test/eventgo-event-builder",
+    "https://sub.eventgo.ai/eventgo-event-builder",
+    "https://eventg0.ai/eventgo-event-builder",
+    "https://eventgo.ai/create-event",
+    "https://eventgo.ai/eventgo-event-builder/",
+  ];
+
+  for (const destination of invalidDestinations) {
+    assert.throws(() => buildEventGoHandoffUrl(lockedEvent, destination), destination);
+  }
 });

@@ -8,6 +8,20 @@ export type EventGoHandoffEvent = {
   inCount: number;
 };
 
+const APPROVED_EVENTGO_ORIGIN = "https://eventgo.ai";
+const APPROVED_EVENTGO_PATHNAME = "/eventgo-event-builder";
+
+export function approvedEventGoHandoffUrl(value: string | URL): URL {
+  const url = new URL(value.toString());
+  if (url.origin !== APPROVED_EVENTGO_ORIGIN
+    || url.pathname !== APPROVED_EVENTGO_PATHNAME
+    || url.username
+    || url.password) {
+    throw new Error("EventGo handoff URL must use the approved EventGo builder destination.");
+  }
+  return url;
+}
+
 function lockedInstant(value: string | null, field: string): string {
   if (typeof value !== "string" || value === "" || !Number.isFinite(Date.parse(value))) {
     throw new Error(`EventGo handoff requires a locked ${field}.`);
@@ -19,9 +33,7 @@ export function buildEventGoHandoffUrl<Event extends EventGoHandoffEvent>(
   event: Event,
   builderBaseUrl: string,
 ): URL {
-  const url = new URL(builderBaseUrl);
-  if (url.protocol !== "https:") throw new Error("EventGo builder URL must use HTTPS.");
-  if (url.username || url.password) throw new Error("EventGo builder URL must not contain credentials.");
+  const url = approvedEventGoHandoffUrl(builderBaseUrl);
   if (!Number.isSafeInteger(event.inCount) || event.inCount < 0) {
     throw new Error("EventGo handoff requires valid expected attendance.");
   }

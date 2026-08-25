@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmedCard } from "../../components/confirmed-card";
 import { Heatmap } from "../../components/heatmap";
+import { approvedEventGoHandoffUrl } from "../../../src/integrations/eventgo/handoff";
 import type { AvailabilitySlot } from "../../../src/features/events/availability";
 import type { EventSummary } from "../../../src/features/events/summary";
 import type { RecommendedWindow } from "../../../src/features/events/recommendation";
@@ -440,8 +441,7 @@ export function ManageDashboard({
     if (!response.ok || !isRecord(body) || typeof body.url !== "string") {
       throw new Error("handoff failed");
     }
-    const url = new URL(body.url);
-    if (url.protocol !== "https:") throw new Error("unsafe handoff");
+    const url = approvedEventGoHandoffUrl(body.url);
     navigate(url.toString());
   }
 
