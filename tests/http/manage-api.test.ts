@@ -119,3 +119,67 @@ test("handoff authenticates privately and records only server-side click analyti
   assert.deepEqual(events, [{ name: "eventgo_handoff_clicked", scopeId: "event_001" }]);
   assert.doesNotMatch(JSON.stringify(events), /manage-raw|wrong-secret/);
 });
+
+test("invitation denial uses the hashed invitation bucket before token resolution", async () => {
+  let serviceCalled = false;
+  const calls: unknown[] = [];
+  const response = await postInvitationsHandler(jsonRequest(
+    "https://app.test/api/manage/manage-raw/invitations",
+    "POST",
+    { names: ["Bea"] },
+    { "CF-Connecting-IP": "203.0.113.4" },
+  ), {
+    service: {
+      async createInvitations() { serviceCalled = true; throw new Error("unexpected"); },
+      async getManagedEvent() { serviceCalled = true; throw new Error("unexpected"); },
+    },
+    rateLimiter: {
+      async consume(input) {
+        calls.push(input);
+        return false;
+      },
+    },
+    token: "manage-raw",
+  });
+
+  assert.equal(response.status, 429);
+  assert.equal(serviceCalled, false);
+  assert.deepEqual(calls, [{
+    bucket: "invitations",
+    keyHash: "eBFrj6t33iYsUqAaA_QuN6ZUhnGRpWtyR_XxFJV74rM",
+    limit: 20,
+    windowSeconds: 3_600,
+  }]);
+});
+
+test("lock denial uses the hashed lock bucket before token resolution", async () => {
+  let serviceCalled = false;
+  const calls: unknown[] = [];
+  const response = await postLockHandler(jsonRequest(
+    "https://app.test/api/manage/manage-raw/lock",
+    "POST",
+    { startAt: "2026-09-05T13:00:00.000Z", confirmBelowQuorum: true },
+    { "CF-Connecting-IP": "203.0.113.4" },
+  ), {
+    service: {
+      async lockEvent() { serviceCalled = true; throw new Error("unexpected"); },
+      async getManagedEvent() { serviceCalled = true; throw new Error("unexpected"); },
+    },
+    rateLimiter: {
+      async consume(input) {
+        calls.push(input);
+        return false;
+      },
+    },
+    token: "manage-raw",
+  });
+
+  assert.equal(response.status, 429);
+  assert.equal(serviceCalled, false);
+  assert.deepEqual(calls, [{
+    bucket: "lock",
+    keyHash: "k1t56V-v7uUup6Ce-FkQ1Oda3PhwgThPztjeqhhAbM4",
+    limit: 10,
+    windowSeconds: 3_600,
+  }]);
+});

@@ -1,5 +1,4 @@
 import type { GuestIdentityInput, EventService } from "../../../../../src/features/events/service";
-import { resolveGuestIdentity } from "../../../../../src/features/guests/identity";
 import {
   consumeMutationLimit,
   errorResponse,
@@ -14,8 +13,14 @@ import {
 type GuestDependencies = {
   service: Pick<EventService, "getGuestResponse">;
   slug: string;
+  resolveGuestIdentity: GuestIdentityResolver;
   createGuestId?: () => string;
 };
+
+type GuestIdentityResolver = (
+  request: Request,
+  createId?: () => string,
+) => { guestId: string; setCookie: string | null };
 
 export type PutRsvpDependencies = GuestDependencies & {
   service: Pick<EventService, "getGuestResponse" | "upsertGuestResponse" | "getPublicEvent">;
@@ -24,16 +29,18 @@ export type PutRsvpDependencies = GuestDependencies & {
 
 function guestIdentity(
   request: Request,
+  resolveIdentity: GuestIdentityResolver,
   createGuestId?: () => string,
 ): { identity: GuestIdentityInput; setCookie: string | null } {
   const url = new URL(request.url);
-  if (url.searchParams.has("invite")) {
+  const invitationToken = url.searchParams.get("invite");
+  if (invitationToken) {
     return {
-      identity: { invitationToken: url.searchParams.get("invite") ?? "" },
+      identity: { invitationToken },
       setCookie: null,
     };
   }
-  const resolved = resolveGuestIdentity(request, createGuestId);
+  const resolved = resolveIdentity(request, createGuestId);
   return {
     identity: { browserGuestId: resolved.guestId },
     setCookie: resolved.setCookie,
@@ -45,7 +52,11 @@ export async function getRsvpHandler(
   dependencies: GuestDependencies,
 ): Promise<Response> {
   try {
-    const { identity, setCookie } = guestIdentity(request, dependencies.createGuestId);
+    const { identity, setCookie } = guestIdentity(
+      request,
+      dependencies.resolveGuestIdentity,
+      dependencies.createGuestId,
+    );
     const payload = await dependencies.service.getGuestResponse(dependencies.slug, identity);
     if (!payload) return notFoundResponse(true);
     return withCookie(jsonResponse(payload, 200, true), setCookie);
@@ -69,7 +80,11 @@ export async function putRsvpHandler(
       parsed.response.headers.set("cache-control", "no-store");
       return parsed.response;
     }
-    const { identity, setCookie } = guestIdentity(request, dependencies.createGuestId);
+    const { identity, setCookie } = guestIdentity(
+      request,
+      dependencies.resolveGuestIdentity,
+      dependencies.createGuestId,
+    );
     const result = await dependencies.service.upsertGuestResponse(
       dependencies.slug,
       identity,

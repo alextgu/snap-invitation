@@ -5,6 +5,7 @@ import { createEventService } from "../../src/features/events/service";
 import { RateLimiter } from "../../src/features/http/rate-limit";
 import { createServerAnalytics } from "../../src/integrations/analytics/server";
 import { createHostLinkMailer } from "../../src/integrations/email";
+import { internalErrorResponse } from "./http";
 
 export type ApiEnvironment = {
   DB: D1DatabaseBinding;
@@ -32,4 +33,15 @@ export async function createApiRuntime(environment: ApiEnvironment) {
     }),
   });
   return { service, rateLimiter: new RateLimiter(repository), analytics };
+}
+
+export async function withApiRuntime<Runtime>(
+  factory: () => Promise<Runtime>,
+  handle: (runtime: Runtime) => Promise<Response>,
+): Promise<Response> {
+  try {
+    return await handle(await factory());
+  } catch {
+    return internalErrorResponse(true);
+  }
 }

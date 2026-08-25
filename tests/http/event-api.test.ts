@@ -23,10 +23,30 @@ test("public event payload excludes secrets, personal data, and individual answe
 
   assert.equal(response.status, 200);
   assert.deepEqual(Object.keys(body).sort(), ["event", "summary"]);
+  assert.deepEqual(Object.keys(body.event).sort(), [
+    "candidateDates",
+    "createdAt",
+    "dailyEndHour",
+    "dailyStartHour",
+    "description",
+    "durationHours",
+    "emoji",
+    "location",
+    "lockedEndAt",
+    "lockedStartAt",
+    "publicSlug",
+    "quorum",
+    "status",
+    "timezone",
+    "title",
+    "updatedAt",
+  ]);
+  assert.deepEqual(Object.keys(body.summary).sort(), [
+    "presentationStage",
+    "quorumReached",
+    "responseCount",
+  ]);
   assert.equal(body.summary.responseCount, 1);
-  assert.equal("managementTokenHash" in body.event, false);
-  assert.equal("hostEmail" in body.event, false);
-  assert.equal("id" in body.event, false);
   assert.doesNotMatch(serialized, /Private Ari|private-guest-hash|stored-secret-hash|host@example\.com/);
 });
 
