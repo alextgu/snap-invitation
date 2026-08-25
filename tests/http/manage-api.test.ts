@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { getManagedEventHandler } from "../../app/api/manage/[token]/handler";
+import { postInvitationsHandler } from "../../app/api/manage/[token]/invitations/handler";
+import { postLockHandler } from "../../app/api/manage/[token]/lock/handler";
+import { postHandoffHandler } from "../../app/api/manage/[token]/handoff/handler";
+import { hashSecret } from "../../src/features/events/ids";
+import { RateLimiter } from "../../src/features/http/rate-limit";
+import { createMemoryEventsRepository } from "../helpers/memory-repository";
+import { eventFixture, responseFixture } from "../helpers/fixtures";
+import { createAnalyticsCapture, createTestService, jsonRequest } from "./helpers";
+
+async function managedFixture() {
+  const repository = createMemoryEventsRepository({
+    events: [eventFixture({ publicSlug: "lake-hike", managementTokenHash: await hashSecret("manage-raw") })],
+    responses: [responseFixture({ displayName: "Private Ari" })],
+  });
+  return {
+    repository,
+    service: createTestService(repository, { secrets: ["invite-raw", "named-guest-raw"] }),
+  };
+}
+
+test("management reads include individual answers without echoing the management secret", async () => {
+  const { service } = await managedFixture();
+  const response = await getManagedEventHandler(
+    new Request("https://app.test/api/manage/manage-raw"),
+    { service, token: "manage-raw" },
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(body.responses[0].displayName, "Private Ari");
+  assert.equal("managementTokenHash" in body.event, false);
+  assert.doesNotMatch(JSON.stringify(body), /manage-raw|management-token-hash/);
+});
+
+test("invalid management secrets use the same private 404 envelope", async () => {
+  const { service } = await managedFixture();
+  const invalid = await getManagedEventHandler(
+    new Request("https://app.test/api/manage/wrong-secret"),
+    { service, token: "wrong-secret" },
+  );
+  const empty = await getManagedEventHandler(
+    new Request("https://app.test/api/manage/"),
+    { service, token: "" },
+  );
+
+  assert.equal(invalid.status, 404);
+  assert.equal(invalid.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await invalid.clone().json(), { error: "Event not found." });
+  assert.deepEqual(await invalid.json(), await empty.json());
+});
+
+test("named invitation URLs are returned only by the private creation endpoint", async () => {
+  const { repository, service } = await managedFixture();
+  const response = await postInvitationsHandler(jsonRequest(
+    "https://app.test/api/manage/manage-raw/invitations",
+    "POST",
+    { names: ["Bea"] },
+    { "CF-Connecting-IP": "203.0.113.4" },
+  ), { service, rateLimiter: new RateLimiter(repository), token: "manage-raw" });
+  const body = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(body.invitations, [{
+    suggestedName: "Bea",
+    invitationUrl: "https://app.test/e/lake-hike?invite=invite-raw",
+  }]);
+  assert.equal("invitations" in (await service.getManagedEvent("manage-raw") ?? {}), false);
+});
+
+test("a service lock conflict maps intentionally to HTTP 409", async () => {
+  const service = {
+    async lockEvent() {
+      return {
+        ok: false as const,
+        error: "Responses changed while locking. Review the latest responses and try again.",
+        code: "conflict" as const,
+      };
+    },
+    async getManagedEvent() {
+      return null;
+    },
+  };
+  const repository = createMemoryEventsRepository();
+  const response = await postLockHandler(jsonRequest(
+    "https://app.test/api/manage/manage-raw/lock",
+    "POST",
+    { startAt: "2026-09-05T13:00:00.000Z", confirmBelowQuorum: true },
+    { "CF-Connecting-IP": "203.0.113.4" },
+  ), { service, rateLimiter: new RateLimiter(repository), token: "manage-raw" });
+
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: "Responses changed while locking. Review the latest responses and try again.",
+  });
+});
+
+test("handoff authenticates privately and records only server-side click analytics", async () => {
+  const { service } = await managedFixture();
+  const { analytics, events } = createAnalyticsCapture();
+  const accepted = await postHandoffHandler(
+    new Request("https://app.test/api/manage/manage-raw/handoff", { method: "POST" }),
+    { service, analytics, token: "manage-raw" },
+  );
+  const rejected = await postHandoffHandler(
+    new Request("https://app.test/api/manage/wrong-secret/handoff", { method: "POST" }),
+    { service, analytics, token: "wrong-secret" },
+  );
+
+  assert.equal(accepted.status, 202);
+  assert.equal(accepted.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await accepted.json(), { accepted: true });
+  assert.equal(rejected.status, 404);
+  assert.deepEqual(await rejected.json(), { error: "Event not found." });
+  assert.deepEqual(events, [{ name: "eventgo_handoff_clicked", scopeId: "event_001" }]);
+  assert.doesNotMatch(JSON.stringify(events), /manage-raw|wrong-secret/);
+});
