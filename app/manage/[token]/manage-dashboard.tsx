@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ConfirmedCard } from "../../components/confirmed-card";
 import { Heatmap } from "../../components/heatmap";
 import type { AvailabilitySlot } from "../../../src/features/events/availability";
 import type { EventSummary } from "../../../src/features/events/summary";
@@ -41,6 +42,7 @@ type ManageDashboardProps = {
   slots: readonly AvailabilitySlot[];
   lockWindows: readonly LockWindowOption[];
   fetcher?: ManageDashboardFetcher;
+  navigate?: (url: string) => void;
 };
 
 const BELOW_QUORUM_ERROR = "Confirm that you want to lock before quorum.";
@@ -104,6 +106,10 @@ function privateManageEndpoint(): string {
   const pathname = window.location.pathname.replace(/\/+$/, "");
   if (!/^\/manage\/[^/]+$/.test(pathname)) throw new Error("Invalid private management route.");
   return `/api${pathname}`;
+}
+
+function navigateTo(url: string): void {
+  window.location.assign(url);
 }
 
 function managedPayload(value: unknown): ManagedDashboardPayload | null {
@@ -253,6 +259,7 @@ export function ManageDashboard({
   slots,
   lockWindows,
   fetcher = fetch,
+  navigate = navigateTo,
 }: ManageDashboardProps) {
   const [payload, setPayload] = useState(initialPayload);
   const [selectedStartAt, setSelectedStartAt] = useState(
@@ -424,6 +431,20 @@ export function ManageDashboard({
     }
   }
 
+  async function handoffToEventGo(): Promise<void> {
+    const response = await fetcher(`${privateManageEndpoint()}/handoff`, {
+      method: "POST",
+      cache: "no-store",
+    });
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok || !isRecord(body) || typeof body.url !== "string") {
+      throw new Error("handoff failed");
+    }
+    const url = new URL(body.url);
+    if (url.protocol !== "https:") throw new Error("unsafe handoff");
+    navigate(url.toString());
+  }
+
   if (!payload) {
     return (
       <section className="manage-card" aria-labelledby="private-dashboard-heading">
@@ -442,12 +463,17 @@ export function ManageDashboard({
   if (event.status === "locked" && event.lockedStartAt && event.lockedEndAt) {
     return (
       <div className="manage-dashboard">
-        <section className="manage-card locked-manage-card" aria-labelledby="locked-heading">
-          <p className="eyebrow">Plan confirmed</p>
-          <h1 id="locked-heading"><span aria-hidden="true">{event.emoji}</span> {event.title}</h1>
-          <p role="status">This event is locked. The final time cannot be changed.</p>
-          <p className="locked-window">{formatWindow({ startAt: event.lockedStartAt, endAt: event.lockedEndAt }, event.timezone)}</p>
-        </section>
+        <ConfirmedCard
+          event={{
+            title: event.title,
+            emoji: event.emoji,
+            timezone: event.timezone,
+            lockedStartAt: event.lockedStartAt,
+            lockedEndAt: event.lockedEndAt,
+          }}
+          inCount={summary.inCount}
+          onHandoff={handoffToEventGo}
+        />
         {invitations.length > 0 ? (
           <section className="manage-panel" aria-label="Saved named links">
             <NamedLinkResults eventSlug={event.publicSlug} invitations={invitations} copyStatus={copyStatus} onCopy={copyInvitation} />

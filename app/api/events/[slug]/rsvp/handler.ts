@@ -94,7 +94,7 @@ export async function putRsvpHandler(
     if (result.code === "locked") {
       const current = await dependencies.service.getPublicEvent(dependencies.slug);
       return current
-        ? jsonResponse({ error: "This event is already locked.", event: current.event }, 409, true)
+        ? jsonResponse({ error: "This event is already locked.", ...current }, 409, true)
         : notFoundResponse(true);
     }
     if (result.error === "Event not found." || result.error === "Invitation not found.") {

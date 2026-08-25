@@ -39,6 +39,16 @@ afterEach(() => {
 });
 
 describe("RsvpForm", () => {
+  test("derives a named invitation token from the current guest URL instead of a server prop", async () => {
+    window.history.replaceState({}, "", "/e/lake-hike?invite=named-browser-secret");
+    const fetcher = vi.fn<RsvpFetcher>().mockResolvedValue(ownResponse());
+
+    render(<RsvpForm event={publicEvent} fetcher={fetcher} />);
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith("/api/events/lake-hike/rsvp?invite=named-browser-secret"));
+    expect(document.body.innerHTML).not.toContain("named-browser-secret");
+  });
+
   test("submits Out with no availability cells", async () => {
     const user = userEvent.setup();
     const fetcher = vi.fn<RsvpFetcher>()
@@ -138,7 +148,7 @@ describe("RsvpForm", () => {
       status: "locked",
       lockedStartAt: "2026-09-05T13:00:00.000Z",
       lockedEndAt: "2026-09-05T15:00:00.000Z",
-    } }} fetcher={fetcher} />);
+    }, summary: { ...publicEvent.summary, presentationStage: "confirmed", inCount: 1 } }} fetcher={fetcher} />);
 
     expect(screen.getByRole("status")).toHaveTextContent("This event has been confirmed.");
     expect(screen.queryByRole("button", { name: "Save response" })).not.toBeInTheDocument();

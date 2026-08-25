@@ -28,6 +28,7 @@ describe("client invitation analytics", () => {
 
     captureClientEvent("invite_created");
     captureClientEvent("invite_response_started");
+    captureClientEvent("eventgo_handoff_viewed");
     (captureClientEvent as (name: string, properties?: Record<string, unknown>) => void)("$pageview");
     (captureClientEvent as (name: string, properties?: Record<string, unknown>) => void)(
       "invite_share_clicked",
@@ -62,6 +63,7 @@ describe("client invitation analytics", () => {
       properties: { token: "public-key", $current_url: "https://invite.eventgo.ai/manage/secret" },
     })).toEqual({ event: "invite_created", properties: { token: "public-key" } });
     expect(initOptions.before_send({ event: "$pageview", properties: { token: "public-key" } })).toBeNull();
-    expect(posthog.capture).toHaveBeenCalledTimes(2);
+    expect(posthog.capture).toHaveBeenCalledWith("eventgo_handoff_viewed", undefined);
+    expect(posthog.capture).toHaveBeenCalledTimes(3);
   });
 });

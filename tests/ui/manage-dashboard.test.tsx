@@ -88,6 +88,40 @@ afterEach(() => {
 });
 
 describe("ManageDashboard", () => {
+  test("posts to the path-derived handoff route before navigating to the returned URL", async () => {
+    const user = userEvent.setup();
+    const handoffUrl = "https://eventgo.ca/create-event?title=Lake+hike";
+    const fetcher = vi.fn<ManageDashboardFetcher>().mockResolvedValue(new Response(JSON.stringify({ url: handoffUrl })));
+    const navigate = vi.fn();
+    render(
+      <ManageDashboard
+        initialPayload={{
+          ...initialPayload,
+          event: {
+            ...initialPayload.event,
+            status: "locked",
+            lockedStartAt: firstStart,
+            lockedEndAt: thirdStart,
+          },
+          summary: { ...initialPayload.summary, presentationStage: "confirmed" },
+        }}
+        slots={slots}
+        lockWindows={lockWindows}
+        fetcher={fetcher}
+        navigate={navigate}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Make it official with EventGo" }));
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(handoffUrl));
+    expect(fetcher).toHaveBeenCalledWith("/api/manage/manage-private-token/handoff", {
+      method: "POST",
+      cache: "no-store",
+    });
+    expect(fetcher.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]);
+  });
+
   test("renders individual names, RSVP states, and availability only in the private dashboard", () => {
     renderDashboard();
 

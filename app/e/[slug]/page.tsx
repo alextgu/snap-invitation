@@ -1,12 +1,13 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { ConfirmedCard } from "../../components/confirmed-card";
 import { EventGoLogo } from "../../components/eventgo-logo";
 import { RsvpForm } from "./rsvp-form";
+import { buildEventMetadata } from "../../../src/features/events/metadata";
 import type { PublicEventPayload } from "../../../src/features/events/service";
 
 type EventPageProps = {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ invite?: string | string[] }>;
 };
 
 function isPublicEventPayload(value: unknown): value is PublicEventPayload {
@@ -14,15 +15,17 @@ function isPublicEventPayload(value: unknown): value is PublicEventPayload {
   const candidate = value as Record<string, unknown>;
   const event = candidate.event;
   const summary = candidate.summary;
-  return typeof event === "object"
-    && event !== null
-    && typeof (event as Record<string, unknown>).title === "string"
-    && typeof (event as Record<string, unknown>).emoji === "string"
-    && typeof (event as Record<string, unknown>).publicSlug === "string"
-    && Array.isArray((event as Record<string, unknown>).candidateDates)
-    && typeof summary === "object"
-    && summary !== null
-    && typeof (summary as Record<string, unknown>).responseCount === "number";
+  const eventRecord = typeof event === "object" && event !== null ? event as Record<string, unknown> : null;
+  const summaryRecord = typeof summary === "object" && summary !== null ? summary as Record<string, unknown> : null;
+  return eventRecord !== null
+    && typeof eventRecord.title === "string"
+    && typeof eventRecord.emoji === "string"
+    && typeof eventRecord.publicSlug === "string"
+    && (eventRecord.status === "collecting" || eventRecord.status === "locked")
+    && Array.isArray(eventRecord.candidateDates)
+    && summaryRecord !== null
+    && typeof summaryRecord.responseCount === "number"
+    && (eventRecord.status !== "locked" || typeof summaryRecord.inCount === "number");
 }
 
 function dateLabel(date: string): string {
@@ -46,11 +49,24 @@ async function publicEvent(slug: string): Promise<PublicEventPayload | null> {
   return isPublicEventPayload(payload) ? payload : null;
 }
 
-export default async function EventPage({ params, searchParams }: EventPageProps) {
+export async function generateMetadata({ params }: EventPageProps) {
   const { slug } = await params;
-  const [payload, query] = await Promise.all([publicEvent(slug), searchParams]);
+  const payload = await publicEvent(slug);
+  return payload ? buildEventMetadata(payload) : {
+    title: "Event invitation | EventGo",
+    description: "Plan a private group event with EventGo.",
+    openGraph: {
+      title: "Event invitation | EventGo",
+      description: "Plan a private group event with EventGo.",
+      images: [{ url: "/brand/eventgo-social-default.png" }],
+    },
+  };
+}
+
+export default async function EventPage({ params }: EventPageProps) {
+  const { slug } = await params;
+  const payload = await publicEvent(slug);
   if (!payload) notFound();
-  const invite = typeof query.invite === "string" ? query.invite : undefined;
   const { event } = payload;
 
   return (
@@ -74,7 +90,18 @@ export default async function EventPage({ params, searchParams }: EventPageProps
         </dl>
       </section>
 
-      <RsvpForm event={payload} inviteToken={invite} />
+      {event.status === "locked" && event.lockedStartAt && event.lockedEndAt && typeof payload.summary.inCount === "number" ? (
+        <ConfirmedCard
+          event={{
+            title: event.title,
+            emoji: event.emoji,
+            timezone: event.timezone,
+            lockedStartAt: event.lockedStartAt,
+            lockedEndAt: event.lockedEndAt,
+          }}
+          inCount={payload.summary.inCount}
+        />
+      ) : <RsvpForm event={payload} />}
     </main>
   );
 }

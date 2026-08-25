@@ -104,20 +104,48 @@ test("handoff authenticates privately and records only server-side click analyti
   const { analytics, events } = createAnalyticsCapture();
   const accepted = await postHandoffHandler(
     new Request("https://app.test/api/manage/manage-raw/handoff", { method: "POST" }),
-    { service, analytics, token: "manage-raw" },
+    { service, analytics, token: "manage-raw", builderBaseUrl: "https://eventgo.ca/create-event" },
   );
   const rejected = await postHandoffHandler(
     new Request("https://app.test/api/manage/wrong-secret/handoff", { method: "POST" }),
-    { service, analytics, token: "wrong-secret" },
+    { service, analytics, token: "wrong-secret", builderBaseUrl: "https://eventgo.ca/create-event" },
   );
 
-  assert.equal(accepted.status, 202);
-  assert.equal(accepted.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await accepted.json(), { accepted: true });
+  assert.equal(accepted.status, 409);
+  assert.deepEqual(await accepted.json(), { error: "Lock the invitation before continuing to EventGo." });
   assert.equal(rejected.status, 404);
   assert.deepEqual(await rejected.json(), { error: "Event not found." });
-  assert.deepEqual(events, [{ name: "eventgo_handoff_clicked", scopeId: "event_001" }]);
-  assert.doesNotMatch(JSON.stringify(events), /manage-raw|wrong-secret/);
+  assert.deepEqual(events, []);
+});
+
+test("locked handoff returns only the safe EventGo URL and captures immediately before returning", async () => {
+  const repository = createMemoryEventsRepository({
+    events: [eventFixture({
+      publicSlug: "lake-hike",
+      managementTokenHash: await hashSecret("manage-raw"),
+      status: "locked",
+      lockedStartAt: "2026-09-05T13:00:00.000Z",
+      lockedEndAt: "2026-09-05T15:00:00.000Z",
+    })],
+    responses: [responseFixture({ displayName: "Private Ari", rsvp: "in" })],
+  });
+  const service = createTestService(repository);
+  let captured = false;
+  const analytics = {
+    async capture() { captured = true; },
+  };
+  const response = await postHandoffHandler(
+    new Request("https://app.test/api/manage/manage-raw/handoff", { method: "POST" }),
+    { service, analytics, token: "manage-raw", builderBaseUrl: "https://eventgo.ca/create-event" },
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(captured, true);
+  assert.deepEqual(Object.keys(body), ["url"]);
+  assert.match(body.url, /^https:\/\/eventgo\.ca\/create-event\?/);
+  assert.doesNotMatch(JSON.stringify(body), /Private Ari|manage-raw|host@example/);
 });
 
 test("invitation denial uses the hashed invitation bucket before token resolution", async () => {

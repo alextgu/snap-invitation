@@ -7,7 +7,8 @@ export type ClientAnalyticsEventName =
   | "invite_create_started"
   | "invite_created"
   | "invite_response_started"
-  | "invite_share_clicked";
+  | "invite_share_clicked"
+  | "eventgo_handoff_viewed";
 
 type ClientAnalyticsProperties = never;
 type PosthogClient = Pick<typeof posthog, "capture">;
@@ -19,6 +20,7 @@ const CLIENT_ANALYTICS_EVENTS: ReadonlySet<ClientAnalyticsEventName> = new Set([
   "invite_created",
   "invite_response_started",
   "invite_share_clicked",
+  "eventgo_handoff_viewed",
 ]);
 
 function isApprovedClientEvent(name: string): name is ClientAnalyticsEventName {

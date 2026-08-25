@@ -27,7 +27,7 @@ export type PublicEvent = Omit<ManagedEvent,
 >;
 export type PublicEventSummary = Pick<EventSummary,
   "responseCount" | "quorumReached" | "presentationStage"
->;
+> & { inCount?: number };
 
 export type PublicEventPayload = {
   event: PublicEvent;
@@ -127,12 +127,14 @@ function publicEvent(event: EventRecord): PublicEvent {
   };
 }
 
-function publicSummary(summary: EventSummary): PublicEventSummary {
-  return {
+function publicSummary(event: Pick<EventRecord, "status">, summary: EventSummary): PublicEventSummary {
+  const publicFields: PublicEventSummary = {
     responseCount: summary.responseCount,
     quorumReached: summary.quorumReached,
     presentationStage: summary.presentationStage,
   };
+  if (event.status === "locked") publicFields.inCount = summary.inCount;
+  return publicFields;
 }
 
 function guestResponse(response: ResponseRecord): GuestResponse;
@@ -250,7 +252,7 @@ export function createEventService(dependencies: EventServiceDependencies) {
 
   async function payloadFor(event: EventRecord): Promise<PublicEventPayload> {
     const responses = await dependencies.repository.listResponses(event.id);
-    return { event: publicEvent(event), summary: publicSummary(summarizeEvent(event, responses)) };
+    return { event: publicEvent(event), summary: publicSummary(event, summarizeEvent(event, responses)) };
   }
 
   async function responseIdentity(
@@ -428,7 +430,7 @@ export function createEventService(dependencies: EventServiceDependencies) {
 
       return {
         ok: true,
-        value: { response: guestResponse(response), summary: publicSummary(afterSummary) },
+        value: { response: guestResponse(response), summary: publicSummary(event, afterSummary) },
       };
     },
 

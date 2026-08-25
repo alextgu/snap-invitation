@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AvailabilityGrid } from "../../components/availability-grid";
+import { ConfirmedCard } from "../../components/confirmed-card";
 import { captureClientEvent } from "../../../src/integrations/analytics/client";
 import { generateSlots } from "../../../src/features/events/availability";
 import type { GuestResponse, PublicEventPayload, PublicEventSummary } from "../../../src/features/events/service";
@@ -13,11 +14,13 @@ export type RsvpFetcher = (input: RequestInfo | URL, init?: RequestInit) => Prom
 
 type RsvpFormProps = {
   event: PublicEventPayload;
-  inviteToken?: string | null;
   fetcher?: RsvpFetcher;
 };
 
-function rsvpPath(slug: string, inviteToken?: string | null): string {
+function rsvpPath(slug: string): string {
+  const inviteToken = typeof window === "undefined"
+    ? null
+    : new URLSearchParams(window.location.search).get("invite");
   if (!inviteToken) return `/api/events/${encodeURIComponent(slug)}/rsvp`;
   const query = new URLSearchParams({ invite: inviteToken });
   return `/api/events/${encodeURIComponent(slug)}/rsvp?${query}`;
@@ -41,6 +44,7 @@ function isSummary(value: unknown): value is PublicEventSummary {
   const candidate = value as Record<string, unknown>;
   return typeof candidate.responseCount === "number"
     && typeof candidate.quorumReached === "boolean"
+    && (candidate.inCount === undefined || typeof candidate.inCount === "number")
     && (candidate.presentationStage === "spark" || candidate.presentationStage === "gathering" || candidate.presentationStage === "ready" || candidate.presentationStage === "confirmed");
 }
 
@@ -51,33 +55,41 @@ function errorMessage(value: unknown, fallback: string): string {
   return fallback;
 }
 
-function lockedEvent(value: unknown): boolean {
-  return typeof value === "object"
-    && value !== null
-    && typeof (value as Record<string, unknown>).event === "object"
-    && (value as { event: { status?: unknown } }).event.status === "locked";
+function confirmedPayload(value: unknown): PublicEventPayload | null {
+  if (typeof value !== "object" || value === null) return null;
+  const candidate = value as Record<string, unknown>;
+  if (typeof candidate.event !== "object" || candidate.event === null || !isSummary(candidate.summary)) return null;
+  const locked = candidate.event as Record<string, unknown>;
+  if (locked.status !== "locked"
+    || typeof locked.title !== "string"
+    || typeof locked.emoji !== "string"
+    || typeof locked.timezone !== "string"
+    || typeof locked.lockedStartAt !== "string"
+    || typeof locked.lockedEndAt !== "string"
+    || typeof candidate.summary.inCount !== "number") return null;
+  return { event: candidate.event, summary: candidate.summary } as PublicEventPayload;
 }
 
 async function requestRsvp(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   return fetch(input, init);
 }
 
-export function RsvpForm({ event, inviteToken, fetcher = requestRsvp }: RsvpFormProps) {
+export function RsvpForm({ event, fetcher = requestRsvp }: RsvpFormProps) {
   const [displayName, setDisplayName] = useState("");
   const [rsvp, setRsvp] = useState<Rsvp>("in");
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loadingResponse, setLoadingResponse] = useState(event.event.status !== "locked");
   const [isSaving, setIsSaving] = useState(false);
-  const [locked, setLocked] = useState(event.event.status === "locked");
+  const [confirmed, setConfirmed] = useState<PublicEventPayload | null>(() => confirmedPayload(event));
   const [saved, setSaved] = useState<SavedResponse | null>(null);
   const startedRef = useRef(false);
   const slots = generateSlots(event.event);
-  const path = rsvpPath(event.event.publicSlug, inviteToken);
 
   useEffect(() => {
     if (event.event.status === "locked") return;
     let active = true;
+    const path = rsvpPath(event.event.publicSlug);
     void fetcher(path)
       .then(async (response) => {
         const body: unknown = await response.json().catch(() => null);
@@ -103,7 +115,7 @@ export function RsvpForm({ event, inviteToken, fetcher = requestRsvp }: RsvpForm
     return () => {
       active = false;
     };
-  }, [event.event.status, fetcher, path]);
+  }, [event.event.publicSlug, event.event.status, fetcher]);
 
   function captureStarted(): void {
     if (startedRef.current) return;
@@ -127,14 +139,15 @@ export function RsvpForm({ event, inviteToken, fetcher = requestRsvp }: RsvpForm
 
     setIsSaving(true);
     try {
-      const response = await fetcher(path, {
+      const response = await fetcher(rsvpPath(event.event.publicSlug), {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ displayName: trimmedName, rsvp, availableSlotStarts }),
       });
       const body: unknown = await response.json().catch(() => null);
-      if (response.status === 409 && lockedEvent(body)) {
-        setLocked(true);
+      const nextConfirmed = response.status === 409 ? confirmedPayload(body) : null;
+      if (nextConfirmed) {
+        setConfirmed(nextConfirmed);
         return;
       }
       if (!response.ok || typeof body !== "object" || body === null) {
@@ -154,13 +167,21 @@ export function RsvpForm({ event, inviteToken, fetcher = requestRsvp }: RsvpForm
     }
   }
 
-  if (locked) {
+  if (confirmed
+    && confirmed.event.lockedStartAt
+    && confirmed.event.lockedEndAt
+    && typeof confirmed.summary.inCount === "number") {
     return (
-      <section className="rsvp-confirmation" aria-live="polite">
-        <p className="eyebrow">EventGo</p>
-        <h2>This event has been confirmed.</h2>
-        <p role="status">This event has been confirmed.</p>
-      </section>
+      <ConfirmedCard
+        event={{
+          title: confirmed.event.title,
+          emoji: confirmed.event.emoji,
+          timezone: confirmed.event.timezone,
+          lockedStartAt: confirmed.event.lockedStartAt,
+          lockedEndAt: confirmed.event.lockedEndAt,
+        }}
+        inCount={confirmed.summary.inCount}
+      />
     );
   }
 
