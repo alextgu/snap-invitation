@@ -5,6 +5,7 @@ export const events = sqliteTable("events", {
   id: text("id").primaryKey(),
   publicSlug: text("public_slug").notNull(),
   managementTokenHash: text("management_token_hash").notNull(),
+  responseRevision: integer("response_revision").notNull().default(0),
   title: text("title").notNull(),
   emoji: text("emoji").notNull(),
   description: text("description"),

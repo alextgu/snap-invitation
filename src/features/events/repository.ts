@@ -1,6 +1,11 @@
 import type { D1DatabaseBinding } from "../../../db";
 import type { EventRecord, InvitationRecord, ResponseRecord } from "./contracts";
 
+export type ResponseSnapshot = {
+  responses: ResponseRecord[];
+  revision: number;
+};
+
 export interface EventsRepository {
   insertEvent(event: EventRecord): Promise<EventRecord>;
   findEventBySlug(slug: string): Promise<EventRecord | null>;
@@ -10,13 +15,17 @@ export interface EventsRepository {
   findInvitation(eventId: string, tokenHash: string): Promise<InvitationRecord | null>;
   findResponse(eventId: string, guestIdentityHash: string): Promise<ResponseRecord | null>;
   listResponses(eventId: string): Promise<ResponseRecord[]>;
-  upsertResponse(response: ResponseRecord): Promise<ResponseRecord>;
-  lockEvent(eventId: string, startAt: string, endAt: string, updatedAt: string): Promise<EventRecord | null>;
+  getResponseSnapshot(eventId: string): Promise<ResponseSnapshot | null>;
+  upsertResponseIfCollecting(response: ResponseRecord): Promise<ResponseRecord | null>;
+  lockEvent(eventId: string, startAt: string, endAt: string, updatedAt: string, expectedResponseRevision: number): Promise<EventRecord | null>;
   consumeRateLimit(bucket: string, keyHash: string, windowStart: string, windowEnd: string, limit: number): Promise<boolean>;
   deleteEligibleEvents(now: string): Promise<number>;
 }
 
-type D1Result = { meta?: { changes?: number } };
+type D1Result = {
+  meta?: { changes?: number };
+  results?: unknown[];
+};
 type D1Statement = {
   bind(...values: unknown[]): D1Statement;
   first<T>(): Promise<T | null>;
@@ -24,8 +33,9 @@ type D1Statement = {
   run(): Promise<D1Result>;
 };
 
-type D1RepositoryBinding = Omit<D1DatabaseBinding, "prepare"> & {
+type D1RepositoryBinding = Omit<D1DatabaseBinding, "prepare" | "batch"> & {
   prepare(query: string): D1Statement;
+  batch(statements: D1Statement[]): Promise<D1Result[]>;
 };
 
 type EventRow = Omit<EventRecord, "candidateDates" | "dailyStartHour" | "dailyEndHour" | "durationHours" | "quorum"> & {
@@ -52,6 +62,7 @@ function changes(result: D1Result): number {
 
 const eventColumns = `
   id, public_slug AS publicSlug, management_token_hash AS managementTokenHash,
+  response_revision AS responseRevision,
   title, emoji, description, location, timezone, candidate_dates_json AS candidateDates,
   daily_start_hour AS dailyStartHour, daily_end_hour AS dailyEndHour,
   duration_hours AS durationHours, quorum, host_email AS hostEmail, status,
@@ -78,14 +89,20 @@ export function createD1EventsRepository(database: D1DatabaseBinding): EventsRep
     return row ? responseFromRow(row) : null;
   }
 
+  async function listResponses(eventId: string): Promise<ResponseRecord[]> {
+    const { results } = await d1.prepare(`SELECT ${responseColumns} FROM responses
+      WHERE event_id = ? ORDER BY created_at ASC`).bind(eventId).all<ResponseRow>();
+    return results.map(responseFromRow);
+  }
+
   return {
     async insertEvent(event) {
       await d1.prepare(`INSERT INTO events (
-        id, public_slug, management_token_hash, title, emoji, description, location, timezone,
+        id, public_slug, management_token_hash, response_revision, title, emoji, description, location, timezone,
         candidate_dates_json, daily_start_hour, daily_end_hour, duration_hours, quorum, host_email,
         status, locked_start_at, locked_end_at, eventgo_event_id, converted_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(event.id, event.publicSlug, event.managementTokenHash, event.title, event.emoji, event.description, event.location, event.timezone,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(event.id, event.publicSlug, event.managementTokenHash, event.responseRevision, event.title, event.emoji, event.description, event.location, event.timezone,
           JSON.stringify(event.candidateDates), event.dailyStartHour, event.dailyEndHour, event.durationHours, event.quorum, event.hostEmail,
           event.status, event.lockedStartAt, event.lockedEndAt, event.eventgoEventId, event.convertedAt, event.createdAt, event.updatedAt)
         .run();
@@ -115,30 +132,47 @@ export function createD1EventsRepository(database: D1DatabaseBinding): EventsRep
         FROM invitations WHERE event_id = ? AND token_hash = ?`).bind(eventId, tokenHash).first<InvitationRecord>();
     },
     findResponse,
-    async listResponses(eventId) {
-      const { results } = await d1.prepare(`SELECT ${responseColumns} FROM responses
-        WHERE event_id = ? ORDER BY created_at ASC`).bind(eventId).all<ResponseRow>();
-      return results.map(responseFromRow);
+    listResponses,
+    async getResponseSnapshot(eventId) {
+      const [responseResult, eventResult] = await d1.batch([
+        d1.prepare(`SELECT ${responseColumns} FROM responses
+          WHERE event_id = ? ORDER BY created_at ASC`).bind(eventId),
+        d1.prepare("SELECT response_revision AS responseRevision FROM events WHERE id = ?").bind(eventId),
+      ]);
+      const revisionRow = eventResult?.results?.[0] as { responseRevision: number } | undefined;
+      if (!revisionRow) return null;
+      return {
+        responses: ((responseResult?.results ?? []) as ResponseRow[]).map(responseFromRow),
+        revision: revisionRow.responseRevision,
+      };
     },
-    async upsertResponse(response) {
-      await d1.prepare(`INSERT INTO responses
+    async upsertResponseIfCollecting(response) {
+      const [, revisionResult] = await d1.batch([
+        d1.prepare(`INSERT INTO responses
         (id, event_id, guest_identity_hash, display_name, rsvp, available_slot_starts_json, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM events WHERE id = ? AND status = 'collecting')
         ON CONFLICT(event_id, guest_identity_hash) DO UPDATE SET
           display_name = excluded.display_name,
           rsvp = excluded.rsvp,
           available_slot_starts_json = excluded.available_slot_starts_json,
-          updated_at = excluded.updated_at`)
+          updated_at = excluded.updated_at
+        WHERE EXISTS (SELECT 1 FROM events WHERE id = ? AND status = 'collecting')`)
         .bind(response.id, response.eventId, response.guestIdentityHash, response.displayName, response.rsvp,
-          JSON.stringify(response.availableSlotStarts), response.createdAt, response.updatedAt).run();
+          JSON.stringify(response.availableSlotStarts), response.createdAt, response.updatedAt, response.eventId, response.eventId),
+        d1.prepare(`UPDATE events SET response_revision = response_revision + 1, updated_at = ?
+          WHERE id = ? AND status = 'collecting'`).bind(response.updatedAt, response.eventId),
+      ]);
+      if (changes(revisionResult ?? {}) !== 1) return null;
       const persisted = await findResponse(response.eventId, response.guestIdentityHash);
       if (!persisted) throw new Error("Response upsert did not persist.");
       return persisted;
     },
-    async lockEvent(eventId, startAt, endAt, updatedAt) {
+    async lockEvent(eventId, startAt, endAt, updatedAt, expectedResponseRevision) {
       const result = await d1.prepare(`UPDATE events
         SET status = 'locked', locked_start_at = ?, locked_end_at = ?, updated_at = ?
-        WHERE id = ? AND status = 'collecting'`).bind(startAt, endAt, updatedAt, eventId).run();
+        WHERE id = ? AND status = 'collecting' AND response_revision = ?`)
+        .bind(startAt, endAt, updatedAt, eventId, expectedResponseRevision).run();
       return changes(result) === 1 ? findEvent("id", eventId) : null;
     },
     async consumeRateLimit(bucket, keyHash, windowStart, windowEnd, limit) {

@@ -7,6 +7,7 @@ const eventBase: EventRecord = {
   id: "event_001",
   publicSlug: "lake-hike-september",
   managementTokenHash: "management-token-hash",
+  responseRevision: 0,
   title: "Lake hike",
   emoji: "🥾",
   description: "An easy afternoon hike.",

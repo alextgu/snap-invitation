@@ -30,6 +30,7 @@ export type EventRecord = CreateEventInput & {
   id: string;
   publicSlug: string;
   managementTokenHash: string;
+  responseRevision: number;
   status: EventStatus;
   lockedStartAt: string | null;
   lockedEndAt: string | null;

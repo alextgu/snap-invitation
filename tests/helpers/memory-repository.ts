@@ -66,17 +66,30 @@ export function createMemoryEventsRepository(initial: InitialState = {}): Events
       return [...responses.values()].filter((response) => response.eventId === eventId)
         .sort((left, right) => left.createdAt.localeCompare(right.createdAt)).map(cloneResponse);
     },
-    async upsertResponse(response) {
-      if (!events.has(response.eventId)) throw new Error("Event does not exist.");
+    async getResponseSnapshot(eventId) {
+      const event = events.get(eventId);
+      if (!event) return null;
+      return {
+        responses: [...responses.values()].filter((response) => response.eventId === eventId)
+          .sort((left, right) => left.createdAt.localeCompare(right.createdAt)).map(cloneResponse),
+        revision: event.responseRevision,
+      };
+    },
+    async upsertResponseIfCollecting(response) {
+      const event = events.get(response.eventId);
+      if (!event) throw new Error("Event does not exist.");
+      if (event.status !== "collecting") return null;
       const key = `${response.eventId}:${response.guestIdentityHash}`;
       const current = responses.get(key);
       const next = cloneResponse({ ...response, createdAt: current?.createdAt ?? response.createdAt });
       responses.set(key, next);
+      event.responseRevision += 1;
+      event.updatedAt = response.updatedAt;
       return cloneResponse(next);
     },
-    async lockEvent(eventId, startAt, endAt, updatedAt) {
+    async lockEvent(eventId, startAt, endAt, updatedAt, expectedResponseRevision) {
       const event = events.get(eventId);
-      if (!event || event.status !== "collecting") return null;
+      if (!event || event.status !== "collecting" || event.responseRevision !== expectedResponseRevision) return null;
       event.status = "locked";
       event.lockedStartAt = startAt;
       event.lockedEndAt = endAt;

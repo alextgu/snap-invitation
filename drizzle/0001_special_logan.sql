@@ -1,0 +1,1 @@
+ALTER TABLE `events` ADD `response_revision` integer DEFAULT 0 NOT NULL;

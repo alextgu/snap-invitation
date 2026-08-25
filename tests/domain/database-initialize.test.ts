@@ -28,6 +28,7 @@ test("initializes private invitation storage once with explicit constraints", as
   }
   assert.match(schema, /events_public_slug_unique/i);
   assert.match(schema, /events_management_token_unique/i);
+  assert.match(schema, /response_revision INTEGER NOT NULL DEFAULT 0/i);
   assert.match(schema, /invitations_token_unique/i);
   assert.match(schema, /responses_event_guest_unique/i);
   assert.match(schema, /FOREIGN KEY \(event_id\) REFERENCES events\(id\) ON DELETE CASCADE/i);

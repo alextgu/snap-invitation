@@ -104,6 +104,7 @@ test("public reads are aggregate-only while managed reads include individual res
   assert.deepEqual(managedEvent?.responses, [responseFixture()]);
   assert.equal(managedEvent?.event.hostEmail, "host@example.com");
   assert.equal("managementTokenHash" in (managedEvent?.event ?? {}), false);
+  assert.equal("responseRevision" in (managedEvent?.event ?? {}), false);
 });
 
 test("named invitation creation stores two hashes and returns only the invitation URL", async () => {
@@ -155,7 +156,20 @@ test("named invitation identity overrides and does not hash the browser identity
   }, validResponseInput);
   if (!result.ok) assert.fail(result.error);
 
-  assert.equal(result.value.response.guestIdentityHash, await hashSecret("invite-guest-raw"));
+  assert.deepEqual(result.value.response, {
+    displayName: "Ari",
+    rsvp: "in",
+    availableSlotStarts: [
+      "2026-09-05T13:00:00.000Z",
+      "2026-09-05T14:00:00.000Z",
+    ],
+    createdAt: "2026-08-25T12:00:00.000Z",
+    updatedAt: "2026-08-25T12:00:00.000Z",
+  });
+  assert.equal(
+    (await repository.findResponse("event_001", await hashSecret("invite-guest-raw")))?.displayName,
+    "Ari",
+  );
   assert.equal(await repository.findResponse("event_001", await hashSecret("browser-a")), null);
 });
 
@@ -322,4 +336,95 @@ test("mail and analytics failures are diagnosed after successful domain mutation
   assert.equal(result.ok, true);
   assert.equal((await repository.findEventBySlug("lake-hike"))?.title, "Lake hike");
   assert.deepEqual(reports.sort(), ["analytics.invite_created", "email.management_link"]);
+});
+
+test("an RSVP racing with a lock is rejected by the repository invariant", async () => {
+  const repository = createMemoryEventsRepository({ events: [eventFixture({ publicSlug: "lake-hike" })] });
+  const originalUpsert = repository.upsertResponseIfCollecting.bind(repository);
+  repository.upsertResponseIfCollecting = async (response) => {
+    const snapshot = await repository.getResponseSnapshot(response.eventId);
+    assert.ok(snapshot);
+    await repository.lockEvent(
+      response.eventId,
+      "2026-09-05T13:00:00.000Z",
+      "2026-09-05T15:00:00.000Z",
+      "2026-08-25T12:00:01.000Z",
+      snapshot.revision,
+    );
+    return originalUpsert(response);
+  };
+  const { analytics, events } = createAnalyticsCapture();
+  const service = createEventService({ repository, analytics, mailer: createNullHostLinkMailer(), ...createDependencies() });
+
+  const result = await service.upsertGuestResponse(
+    "lake-hike",
+    { browserGuestId: "browser-a" },
+    validResponseInput,
+  );
+
+  assert.deepEqual(result, { ok: false, error: "This invitation is locked.", code: "locked" });
+  assert.deepEqual(await repository.listResponses("event_001"), []);
+  assert.deepEqual(events, []);
+});
+
+test("locking rejects a response snapshot that changes after validation", async () => {
+  const base = createMemoryEventsRepository({
+    events: [eventFixture({ publicSlug: "lake-hike", managementTokenHash: await hashSecret("manage-raw"), quorum: 2 })],
+    responses: [responseFixture()],
+  });
+  const repository = {
+    ...base,
+    async getResponseSnapshot(eventId: string) {
+      const stale = await base.getResponseSnapshot(eventId);
+      await base.upsertResponseIfCollecting(responseFixture({
+        id: "response-racing",
+        guestIdentityHash: "racing-guest-hash",
+        displayName: "Racing guest",
+      }));
+      return stale;
+    },
+  };
+  const { analytics, events } = createAnalyticsCapture();
+  const service = createEventService({ repository, analytics, mailer: createNullHostLinkMailer(), ...createDependencies() });
+
+  const result = await service.lockEvent("manage-raw", {
+    startAt: "2026-09-05T13:00:00.000Z",
+    confirmBelowQuorum: true,
+  });
+
+  assert.deepEqual(result, {
+    ok: false,
+    error: "Responses changed while locking. Review the latest responses and try again.",
+    code: "conflict",
+  });
+  assert.equal((await base.findEventBySlug("lake-hike"))?.status, "collecting");
+  assert.deepEqual(events, []);
+});
+
+test("diagnostics receive no raw management URL from a mailer error", async () => {
+  const repository = createMemoryEventsRepository();
+  const reports: Array<{ operation: string; detail: unknown }> = [];
+  const { analytics } = createAnalyticsCapture();
+  const service = createEventService({
+    repository,
+    analytics,
+    mailer: {
+      async sendManagementLink({ manageUrl }) {
+        const error = new Error(`Delivery failed for ${manageUrl}`) as Error & { status: number };
+        error.status = 503;
+        throw error;
+      },
+    },
+    diagnostics: { report: (operation, detail) => reports.push({ operation, detail }) },
+    ...createDependencies(),
+  });
+
+  const result = await service.createEvent(validCreateInput, "https://invite.eventgo.ai");
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(reports, [{
+    operation: "email.management_link",
+    detail: { classification: "external_adapter_failure", status: 503 },
+  }]);
+  assert.doesNotMatch(JSON.stringify(reports), /manage-raw|\/manage\//);
 });

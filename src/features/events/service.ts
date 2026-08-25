@@ -12,7 +12,7 @@ import { parseCreateEventInput, parseResponseInput } from "./validation";
 import type { HostLinkMailer } from "../../integrations/email/types";
 import type { ServerAnalytics, ServerAnalyticsEventName } from "../../integrations/analytics/server";
 
-type Failure = { ok: false; error: string; code?: "locked" };
+type Failure = { ok: false; error: string; code?: "locked" | "conflict" };
 type Success<T> = { ok: true; value: T };
 type ServiceResult<T> = Success<T> | Failure;
 
@@ -21,7 +21,7 @@ export type GuestIdentityInput = {
   invitationToken?: string | null;
 };
 
-export type ManagedEvent = Omit<EventRecord, "managementTokenHash">;
+export type ManagedEvent = Omit<EventRecord, "managementTokenHash" | "responseRevision">;
 export type PublicEvent = Omit<ManagedEvent,
   "id" | "hostEmail" | "eventgoEventId" | "convertedAt"
 >;
@@ -60,7 +60,7 @@ export type CreateInvitationsResult = ServiceResult<{
 }>;
 
 export type UpsertResponseResult = ServiceResult<{
-  response: ResponseRecord;
+  response: GuestResponse;
   summary: PublicEventSummary;
 }>;
 
@@ -70,8 +70,13 @@ export type LockEventResult = ServiceResult<{
   recommendation: RecommendedWindow | null;
 }>;
 
+export type ServiceDiagnostic = {
+  classification: "external_adapter_failure" | "repository_failure";
+  status?: number;
+};
+
 export interface ServiceDiagnostics {
-  report(operation: string, error: unknown): void;
+  report(operation: string, diagnostic: ServiceDiagnostic): void;
 }
 
 export type EventServiceDependencies = {
@@ -97,6 +102,7 @@ function defaultPublicSlug(title: string): string {
 function managedEvent(event: EventRecord): ManagedEvent {
   const copy: Partial<EventRecord> = { ...event, candidateDates: [...event.candidateDates] };
   delete copy.managementTokenHash;
+  delete copy.responseRevision;
   return copy as ManagedEvent;
 }
 
@@ -129,6 +135,9 @@ function publicSummary(summary: EventSummary): PublicEventSummary {
   };
 }
 
+function guestResponse(response: ResponseRecord): GuestResponse;
+function guestResponse(response: null): null;
+function guestResponse(response: ResponseRecord | null): GuestResponse | null;
 function guestResponse(response: ResponseRecord | null): GuestResponse | null {
   if (!response) return null;
   return {
@@ -186,12 +195,27 @@ export function createEventService(dependencies: EventServiceDependencies) {
   const createSecret = dependencies.newSecret ?? newSecret;
   const now = dependencies.now ?? (() => new Date().toISOString());
 
-  function diagnose(operation: string, error: unknown): void {
+  function diagnose(operation: string, diagnostic: ServiceDiagnostic): void {
     try {
-      dependencies.diagnostics?.report(operation, error);
+      dependencies.diagnostics?.report(operation, diagnostic);
     } catch {
       // Diagnostics must not turn an optional side-effect failure into a domain failure.
     }
+  }
+
+  function externalAdapterFailure(error: unknown): ServiceDiagnostic {
+    let status: number | undefined;
+    try {
+      const candidate = (error as { status?: unknown } | null)?.status;
+      if (typeof candidate === "number" && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599) {
+        status = candidate;
+      }
+    } catch {
+      // Accessors on third-party errors are not trusted diagnostic input.
+    }
+    return status === undefined
+      ? { classification: "external_adapter_failure" }
+      : { classification: "external_adapter_failure", status };
   }
 
   async function capture(
@@ -204,7 +228,7 @@ export function createEventService(dependencies: EventServiceDependencies) {
         ? { name, scopeId, properties }
         : { name, scopeId });
     } catch (error) {
-      diagnose(`analytics.${name}`, error);
+      diagnose(`analytics.${name}`, externalAdapterFailure(error));
     }
   }
 
@@ -220,7 +244,7 @@ export function createEventService(dependencies: EventServiceDependencies) {
         manageUrl,
       });
     } catch (error) {
-      diagnose("email.management_link", error);
+      diagnose("email.management_link", externalAdapterFailure(error));
     }
   }
 
@@ -259,6 +283,7 @@ export function createEventService(dependencies: EventServiceDependencies) {
         id: newId(),
         publicSlug: newPublicSlug(parsed.value.title),
         managementTokenHash: await hashSecret(rawManagementToken),
+        responseRevision: 0,
         status: "collecting",
         lockedStartAt: null,
         lockedEndAt: null,
@@ -373,11 +398,14 @@ export function createEventService(dependencies: EventServiceDependencies) {
         };
       }
 
-      const beforeResponses = await dependencies.repository.listResponses(event.id);
-      const beforeSummary = summarizeEvent(event, beforeResponses);
-      const existing = await dependencies.repository.findResponse(event.id, resolved.guestIdentityHash);
+      const beforeSnapshot = await dependencies.repository.getResponseSnapshot(event.id);
+      if (!beforeSnapshot) return { ok: false, error: "Event not found." };
+      const beforeSummary = summarizeEvent(event, beforeSnapshot.responses);
+      const existing = beforeSnapshot.responses.find(
+        (response) => response.guestIdentityHash === resolved.guestIdentityHash,
+      );
       const updatedAt = now();
-      const response = await dependencies.repository.upsertResponse({
+      const response = await dependencies.repository.upsertResponseIfCollecting({
         id: existing?.id ?? newId(),
         eventId: event.id,
         guestIdentityHash: resolved.guestIdentityHash,
@@ -385,8 +413,10 @@ export function createEventService(dependencies: EventServiceDependencies) {
         createdAt: existing?.createdAt ?? updatedAt,
         updatedAt,
       });
-      const afterResponses = await dependencies.repository.listResponses(event.id);
-      const afterSummary = summarizeEvent(event, afterResponses);
+      if (!response) return { ok: false, error: "This invitation is locked.", code: "locked" };
+      const afterSnapshot = await dependencies.repository.getResponseSnapshot(event.id);
+      if (!afterSnapshot) return { ok: false, error: "Event not found." };
+      const afterSummary = summarizeEvent(event, afterSnapshot.responses);
 
       await capture("invite_response_saved", event.id, { response_count: afterSummary.responseCount });
       if (!beforeSummary.quorumReached && afterSummary.quorumReached) {
@@ -398,7 +428,7 @@ export function createEventService(dependencies: EventServiceDependencies) {
 
       return {
         ok: true,
-        value: { response, summary: publicSummary(afterSummary) },
+        value: { response: guestResponse(response), summary: publicSummary(afterSummary) },
       };
     },
 
@@ -407,8 +437,9 @@ export function createEventService(dependencies: EventServiceDependencies) {
       if (!event) return { ok: false, error: "Event not found." };
       const parsed = parseLockInput(input);
       if (!parsed.ok) return parsed;
-      const responses = await dependencies.repository.listResponses(event.id);
-      const decision = validateLock(event, responses, parsed.value);
+      const snapshot = await dependencies.repository.getResponseSnapshot(event.id);
+      if (!snapshot) return { ok: false, error: "Event not found." };
+      const decision = validateLock(event, snapshot.responses, parsed.value);
       if (!decision.ok) {
         return event.status === "locked" ? { ...decision, code: "locked" } : decision;
       }
@@ -418,18 +449,27 @@ export function createEventService(dependencies: EventServiceDependencies) {
         decision.value.startAt,
         decision.value.endAt,
         now(),
+        snapshot.revision,
       );
       if (!locked) {
-        return { ok: false, error: "This invitation is already locked.", code: "locked" };
+        const current = await dependencies.repository.findEventByManagementHash(await hashSecret(rawManagementToken));
+        if (current?.status === "locked") {
+          return { ok: false, error: "This invitation is already locked.", code: "locked" };
+        }
+        return {
+          ok: false,
+          error: "Responses changed while locking. Review the latest responses and try again.",
+          code: "conflict",
+        };
       }
-      const summary = summarizeEvent(locked, responses);
+      const summary = summarizeEvent(locked, snapshot.responses);
       await capture("invite_locked", locked.id);
       return {
         ok: true,
         value: {
           event: managedEvent(locked),
           summary,
-          recommendation: recommendWindow(locked, responses),
+          recommendation: recommendWindow(locked, snapshot.responses),
         },
       };
     },
@@ -455,8 +495,8 @@ export function createEventService(dependencies: EventServiceDependencies) {
             pathUrl(origin, `/manage/${encodeURIComponent(rawManagementToken)}`),
           );
         }
-      } catch (error) {
-        diagnose("recovery.rotate", error);
+      } catch {
+        diagnose("recovery.rotate", { classification: "repository_failure" });
       }
       return { accepted: true };
     },

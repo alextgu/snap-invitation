@@ -5,6 +5,7 @@ const schemaStatements = [
     id TEXT PRIMARY KEY NOT NULL,
     public_slug TEXT NOT NULL,
     management_token_hash TEXT NOT NULL,
+    response_revision INTEGER NOT NULL DEFAULT 0,
     title TEXT NOT NULL,
     emoji TEXT NOT NULL,
     description TEXT,
