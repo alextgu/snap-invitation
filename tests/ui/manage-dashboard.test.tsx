@@ -10,6 +10,16 @@ import {
 const firstStart = "2026-09-05T13:00:00.000Z";
 const secondStart = "2026-09-05T14:00:00.000Z";
 const thirdStart = "2026-09-05T15:00:00.000Z";
+const exactHandoffUrl = `https://eventgo.ai/eventgo-event-builder?${new URLSearchParams({
+  title: "Lake hike",
+  timezone: "America/Toronto",
+  starts_at: firstStart,
+  ends_at: thirdStart,
+  expected_attendance: "1",
+  utm_source: "eventgo_invitation",
+  utm_medium: "product",
+  utm_campaign: "invitation_handoff",
+})}`;
 
 const initialPayload: ManagedDashboardPayload = {
   event: {
@@ -90,7 +100,7 @@ afterEach(() => {
 describe("ManageDashboard", () => {
   test("posts to the path-derived handoff route before navigating to the returned URL", async () => {
     const user = userEvent.setup();
-    const handoffUrl = "https://eventgo.ai/eventgo-event-builder?title=Lake+hike";
+    const handoffUrl = exactHandoffUrl;
     const fetcher = vi.fn<ManageDashboardFetcher>().mockResolvedValue(new Response(JSON.stringify({ url: handoffUrl })));
     const navigate = vi.fn();
     render(
@@ -123,8 +133,10 @@ describe("ManageDashboard", () => {
   });
 
   test.each([
-    "https://eventgo.ai.evil.test/eventgo-event-builder?title=Lake+hike",
-    "https://eventgo.ai/create-event?title=Lake+hike",
+    exactHandoffUrl.replace("https://eventgo.ai/", "https://eventgo.ai.evil.test/"),
+    exactHandoffUrl.replace("/eventgo-event-builder?", "/create-event?"),
+    `${exactHandoffUrl}&guest=Private+Ari`,
+    `${exactHandoffUrl}#private`,
   ])("refuses an unapproved server-returned handoff URL: %s", async (handoffUrl) => {
     const user = userEvent.setup();
     const fetcher = vi.fn<ManageDashboardFetcher>().mockResolvedValue(new Response(JSON.stringify({ url: handoffUrl })));

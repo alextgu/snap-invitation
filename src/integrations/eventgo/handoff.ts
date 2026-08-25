@@ -10,15 +10,83 @@ export type EventGoHandoffEvent = {
 
 const APPROVED_EVENTGO_ORIGIN = "https://eventgo.ai";
 const APPROVED_EVENTGO_PATHNAME = "/eventgo-event-builder";
+const REQUIRED_HANDOFF_KEYS = [
+  "title",
+  "timezone",
+  "starts_at",
+  "ends_at",
+  "expected_attendance",
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+] as const;
+const OPTIONAL_HANDOFF_KEYS = ["description", "location"] as const;
+const APPROVED_HANDOFF_KEYS = new Set<string>([
+  ...REQUIRED_HANDOFF_KEYS,
+  ...OPTIONAL_HANDOFF_KEYS,
+]);
 
-export function approvedEventGoHandoffUrl(value: string | URL): URL {
+function invalidHandoffUrl(): never {
+  throw new Error("URL is not an approved EventGo handoff.");
+}
+
+function eventGoBuilderDestination(value: string | URL): URL {
   const url = new URL(value.toString());
   if (url.origin !== APPROVED_EVENTGO_ORIGIN
     || url.pathname !== APPROVED_EVENTGO_PATHNAME
     || url.username
     || url.password) {
-    throw new Error("EventGo handoff URL must use the approved EventGo builder destination.");
+    invalidHandoffUrl();
   }
+  return url;
+}
+
+function canonicalInstant(value: string): number {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString() !== value) {
+    invalidHandoffUrl();
+  }
+  return timestamp;
+}
+
+export function approvedEventGoHandoffUrl(value: string | URL): URL {
+  const url = eventGoBuilderDestination(value);
+  if (url.hash) invalidHandoffUrl();
+
+  for (const key of url.searchParams.keys()) {
+    if (!APPROVED_HANDOFF_KEYS.has(key)) invalidHandoffUrl();
+  }
+  for (const key of REQUIRED_HANDOFF_KEYS) {
+    if (url.searchParams.getAll(key).length !== 1) invalidHandoffUrl();
+  }
+  for (const key of OPTIONAL_HANDOFF_KEYS) {
+    if (url.searchParams.getAll(key).length > 1) invalidHandoffUrl();
+  }
+
+  const title = url.searchParams.get("title");
+  const timezone = url.searchParams.get("timezone");
+  if (!title?.trim() || !timezone?.trim()) invalidHandoffUrl();
+  for (const key of OPTIONAL_HANDOFF_KEYS) {
+    const value = url.searchParams.get(key);
+    if (value !== null && !value.trim()) invalidHandoffUrl();
+  }
+
+  if (url.searchParams.get("utm_source") !== "eventgo_invitation"
+    || url.searchParams.get("utm_medium") !== "product"
+    || url.searchParams.get("utm_campaign") !== "invitation_handoff") {
+    invalidHandoffUrl();
+  }
+
+  const attendance = url.searchParams.get("expected_attendance");
+  if (!attendance
+    || !/^(0|[1-9]\d*)$/.test(attendance)
+    || !Number.isSafeInteger(Number(attendance))) {
+    invalidHandoffUrl();
+  }
+
+  const startsAt = canonicalInstant(url.searchParams.get("starts_at")!);
+  const endsAt = canonicalInstant(url.searchParams.get("ends_at")!);
+  if (endsAt <= startsAt) invalidHandoffUrl();
   return url;
 }
 
@@ -33,7 +101,7 @@ export function buildEventGoHandoffUrl<Event extends EventGoHandoffEvent>(
   event: Event,
   builderBaseUrl: string,
 ): URL {
-  const url = approvedEventGoHandoffUrl(builderBaseUrl);
+  const url = eventGoBuilderDestination(builderBaseUrl);
   if (!Number.isSafeInteger(event.inCount) || event.inCount < 0) {
     throw new Error("EventGo handoff requires valid expected attendance.");
   }
@@ -55,5 +123,5 @@ export function buildEventGoHandoffUrl<Event extends EventGoHandoffEvent>(
   url.searchParams.set("utm_source", "eventgo_invitation");
   url.searchParams.set("utm_medium", "product");
   url.searchParams.set("utm_campaign", "invitation_handoff");
-  return url;
+  return approvedEventGoHandoffUrl(url);
 }
