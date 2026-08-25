@@ -82,7 +82,8 @@ h2 {
   line-height: 1.5;
 }
 
-.create-event-placeholder {
+.create-event-form,
+.event-card {
   max-width: 42rem;
   padding: clamp(1.75rem, 5vw, 3rem);
   border-radius: var(--eg-card-radius);
@@ -91,18 +92,195 @@ h2 {
   color: var(--eg-cream);
 }
 
-.create-event-placeholder .eyebrow {
+.create-event-form .eyebrow,
+.event-card .eyebrow {
   color: var(--eg-green);
 }
 
-.create-event-placeholder p:last-child {
+.create-event-form p,
+.event-card p {
   margin: 0;
   line-height: 1.5;
+}
+
+.form-intro {
+  margin-bottom: 2rem;
+}
+
+.create-event-form fieldset {
+  display: grid;
+  gap: 0.8rem;
+  margin: 0;
+  padding: 1.5rem 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--eg-cream) 30%, transparent);
+}
+
+.create-event-form legend {
+  padding: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.create-event-form label,
+.link-field {
+  display: grid;
+  gap: 0.45rem;
+  font-weight: 700;
+}
+
+.create-event-form label span,
+.link-field span {
+  font-size: 0.95rem;
+}
+
+.create-event-form em {
+  font-weight: 400;
+  font-style: normal;
+}
+
+.create-event-form input,
+.create-event-form textarea,
+.create-event-form select,
+.link-field input {
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid transparent;
+  border-radius: 0.65rem;
+  background: var(--eg-cream);
+  color: var(--eg-ink);
+  font: inherit;
+}
+
+.create-event-form textarea {
+  min-height: 5.5rem;
+  resize: vertical;
+}
+
+.create-event-form input:focus-visible,
+.create-event-form textarea:focus-visible,
+.create-event-form select:focus-visible,
+.date-toggle:focus-visible,
+.primary-button:focus-visible,
+.secondary-button:focus-visible {
+  outline: 3px solid var(--eg-warm);
+  outline-offset: 3px;
+}
+
+.emoji-input {
+  max-width: 5rem;
+}
+
+.field-hint,
+.subtle-copy {
+  color: color-mix(in srgb, var(--eg-cream) 76%, var(--eg-deep-green));
+  font-size: 0.9rem;
+}
+
+.date-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.date-toggle,
+.primary-button,
+.secondary-button {
+  min-height: 3rem;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.75rem 1rem;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.date-toggle {
+  background: color-mix(in srgb, var(--eg-cream) 12%, transparent);
+  color: var(--eg-cream);
+}
+
+.date-toggle[aria-pressed="true"] {
+  background: var(--eg-green);
+  color: var(--eg-ink);
+}
+
+.time-controls {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.primary-button {
+  width: 100%;
+  margin-top: 1rem;
+  background: var(--eg-green);
+  color: var(--eg-ink);
+}
+
+.primary-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.form-alert {
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.65rem;
+  background: var(--eg-warm);
+  color: var(--eg-ink);
+  font-weight: 700;
+}
+
+.event-card > p:not(.eyebrow),
+.private-link {
+  margin-top: 1rem;
+}
+
+.link-field {
+  margin-top: 1.25rem;
+}
+
+.link-field input {
+  font-size: 0.9rem;
+}
+
+.share-button-group {
+  margin-top: 0.65rem;
+}
+
+.secondary-button {
+  background: var(--eg-cream);
+  color: var(--eg-deep-green);
+}
+
+.share-feedback {
+  margin-top: 0.55rem !important;
+  font-size: 0.9rem;
+}
+
+.private-link {
+  padding-top: 1.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--eg-cream) 30%, transparent);
+}
+
+.private-warning {
+  margin-top: 1rem !important;
+  color: var(--eg-green);
+  font-weight: 700;
 }
 
 @media (min-width: 48rem) {
   .home-shell {
     width: min(100% - 5rem, 72rem);
     padding-top: 2.5rem;
+  }
+
+  .date-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .time-controls {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

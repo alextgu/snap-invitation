@@ -1,4 +1,5 @@
 import { EventGoLogo } from "./components/eventgo-logo";
+import { CreateEventForm } from "./create-event-form";
 
 export default function HomePage() {
   return (
@@ -16,11 +17,7 @@ export default function HomePage() {
         </p>
       </section>
 
-      <section className="create-event-placeholder" aria-label="Create an EventGo invitation">
-        <p className="eyebrow">Your next event</p>
-        <h2>Start with a simple invite.</h2>
-        <p>CreateEventForm will be available here in the next product slice.</p>
-      </section>
+      <CreateEventForm />
     </main>
   );
 }
